@@ -1,8 +1,10 @@
-"""Fixed-origin HTTP transport for the consent-bound ZEOconnect member API."""
+"""Fixed-origin HTTP transport for the consent-bound OpenPassword member API."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -14,19 +16,16 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, Validat
 
 from zeo_core.core.managed_execution import is_managed_execution
 from zeo_core.integrations.hosted.client import (
-    ACCESS_REFUSALS,
     CONNECTION_REVISION_PATTERN,
     REQUEST_CHANGED_UNDER_KEY,
-    AccessRefusal,
-    HostedAccessRefusedError,
     HostedClientError,
     HostedConnectionChangedError,
-    HostedFenceUnsupportedError,
+    HostedHostProofError,
     HostedOperationRequest,
     HostedOperationResponse,
     HostedRequestChangedError,
+    HostedResponseUnreadableError,
     HostedSessionError,
-    HostedStoppedError,
     HostedUnavailableError,
     HostedUnreachableError,
     HostedUpgradeRequiredError,
@@ -44,78 +43,126 @@ from zeo_core.integrations.hosted.profile import (
     OpaqueConnectionHandle,
 )
 
-#: The production BROKER: tailnet-only, a device client's only peer (contract
-#: 1.0.0 §2). WEB, ``https://connect.zeo.ac``, serves browsers and is never
-#: called by this transport; pairing's ``verification_url`` points there.
-ZEOCONNECT_PRODUCTION_ORIGIN = "https://broker.connect.zeo.ac"
-ZEOCONNECT_PROTOCOL_VERSION = "1"
-ZEOCONNECT_PROTOCOL_HEADER = "ZEOconnect-Protocol-Version"
-#: Declared on every request, statically (contract 1.2.0 §3): the Broker may
-#: send the STOPPED code (§9) and each connection's revision (§6a). A Broker
-#: that does not know a capability ignores it.
-ZEOCONNECT_CAPABILITIES_HEADER = "ZEOconnect-Capabilities"
-_CAPABILITIES = "stopped-code, expected-binding"
-_STOP_TOKEN = re.compile(r"^[a-z][a-z0-9_.:-]{0,63}$")
+#: The one production origin: no path, no trailing slash.
+OPENPASSWORD_PRODUCTION_ORIGIN = "https://pass.zeo.ac"
+OPENPASSWORD_PROTOCOL_VERSION = "1"
+OPENPASSWORD_PROTOCOL_HEADER = "OpenPassword-Protocol-Version"
+#: Declared on every request: the client expects each connection's revision
+#: (``expected-binding``) and so can send ``expect`` on an invocation.
+OPENPASSWORD_CAPABILITIES_HEADER = "OpenPassword-Capabilities"
+_CAPABILITIES = "expected-binding"
+#: Carries the host proof on every request (see ``HostProof``).
+OPENPASSWORD_HOST_HEADER = "OpenPassword-Host"
+#: Names the Unix socket of the OpenPassword host service on this machine.
+OPENPASSWORD_HOST_SOCKET_ENV = "OPENPASSWORD_HOST_SOCKET"
+
 _REPAIR = "paired device session was refused; pair this device again"
-#: The Broker's exact headered 400 when a connection id was re-enrolled with a
-#: changed subject, scopes, resources or credential (zeoconnect #59).
-_CONNECTION_CHANGED = "kernel connection binding changed"
-#: The same 400's code, for a client declaring expected-binding (contract
-#: 1.2.2 §9). The detail stays byte-identical, so it remains the fallback.
-_CONNECTION_CHANGED_CODE = "connection_binding_changed"
-_OFF_NETWORK = (
-    "ZEOconnect Broker {origin} cannot be reached from this device. This hosted"
-    " profile is available only on its organisation's private network. zeocore"
-    " will not use local credentials in its place. To use your own Revolut"
-    " account directly, select the local profile explicitly."
+_HOST_SOCKET_UNSET = (
+    "no OpenPassword host service is configured: start the OpenPassword host"
+    f" service on this machine and set {OPENPASSWORD_HOST_SOCKET_ENV} to its"
+    " socket, then try again. Nothing was sent."
 )
+_HOST_REQUIRED_DETAIL = "Approved host required"
+_CONNECTION_CHANGED_CODE = "connection_binding_changed"
+_CONNECTION_CHANGED_DETAIL = "Connection changed"
+_OFF_NETWORK = (
+    "OpenPassword {origin} cannot be reached from this device. zeocore will"
+    " not use local credentials in its place. To use your own Revolut account"
+    " directly, select the local profile explicitly."
+)
+_HOST_HEADER_VALUE = re.compile(r"^[A-Za-z0-9._-]{1,512}$")
+_HOST_PROOF_TIMEOUT_SECONDS = 3.0
 _MAX_JSON_BYTES = 1024 * 1024
 _MAX_REQUEST_BYTES = 64 * 1024
 _MAX_ARTIFACT_BYTES = 10 * 1024 * 1024
 _SAFE_RETRY_OPERATIONS = frozenset({"google.drive.file.download"})
-#: Relay chunks stay under the hosting platform's 4.5 MB request limit.
+#: Chunk limit of the upload relay, which OpenPassword does not offer.
 YOUTUBE_RELAY_MAX_CHUNK_BYTES = 4 * 1024 * 1024
+_RELAY_UNAVAILABLE = (
+    "the upload relay is not available through OpenPassword; nothing was sent"
+)
+
+#: Makes the ``OpenPassword-Host`` header value for one request fingerprint.
+HostProof = Callable[[str], str]
+
+
+def _sha256_hex(value: str | bytes) -> str:
+    data = value.encode() if isinstance(value, str) else value
+    return hashlib.sha256(data).hexdigest()
+
+
+def request_fingerprint(
+    *, origin: str, method: str, path: str, authorization: str, body: str
+) -> str:
+    """The fingerprint the host proof signs: sha256 of a compact JSON array.
+
+    ``[origin, method, path, sha256(authorization), sha256(body)]``, where
+    ``authorization`` is the full header value, or the empty string when none
+    is sent, and ``body`` is exactly the text sent (empty for a request
+    without a body).
+    """
+    return _sha256_hex(
+        json.dumps(
+            [origin, method, path, _sha256_hex(authorization), _sha256_hex(body)],
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+    )
+
+
+def socket_host_proof(socket_path: str) -> HostProof:
+    """A ``HostProof`` that asks the host service on a Unix socket.
+
+    ``GET /<fingerprint>`` returns the header value as plain text. The private
+    key stays inside the host service and never enters this process.
+    """
+
+    def proof(fingerprint: str) -> str:
+        try:
+            with httpx.Client(
+                transport=httpx.HTTPTransport(uds=socket_path),
+                timeout=httpx.Timeout(_HOST_PROOF_TIMEOUT_SECONDS),
+                trust_env=False,
+                follow_redirects=False,
+            ) as client:
+                response = client.get(f"http://openpassword-host/{fingerprint}")
+        except httpx.HTTPError:
+            raise HostedHostProofError(
+                "the OpenPassword host service did not answer; nothing was sent"
+            ) from None
+        value = response.text
+        if response.status_code != 200 or not _HOST_HEADER_VALUE.match(value):
+            raise HostedHostProofError(
+                "the OpenPassword host service refused to sign the request;"
+                " nothing was sent"
+            )
+        return value
+
+    return proof
 
 
 def _require_protocol(response: httpx.Response) -> None:
-    """A Broker response carries exactly one, matching protocol header.
+    """A response carries exactly one, matching protocol header.
 
-    Broker contract 1.0.0 §3: a response without the header was not produced
-    by the Broker (an edge, proxy or network failure), and one with another
-    value is a mismatch. Either way, on any status including errors, it ends
-    the operation (council ruling E5): never a stop, never an outage, never
-    retried.
+    A response without the header was not produced by OpenPassword (an edge,
+    proxy or network failure), and one with another value is a mismatch.
+    Either way, on any status including errors, it ends the operation: never
+    a refusal, never an outage, never retried.
     """
-    values = response.headers.get_list(ZEOCONNECT_PROTOCOL_HEADER)
+    values = response.headers.get_list(OPENPASSWORD_PROTOCOL_HEADER)
     if not values:
-        raise HostedClientError("hosted response did not come from the Broker")
-    if values != [ZEOCONNECT_PROTOCOL_VERSION]:
+        raise HostedClientError("hosted response did not come from OpenPassword")
+    if values != [OPENPASSWORD_PROTOCOL_VERSION]:
         raise HostedClientError("hosted protocol version is incompatible")
 
 
 class _BearerRefusedError(HostedClientError):
-    """A Broker 401: the access token was refused before anything ran."""
+    """A 401: the access token was refused before anything ran."""
 
     def __init__(self) -> None:
         super().__init__("hosted request was refused")
 
 
-def _stop(response: httpx.Response) -> HostedStoppedError | None:
-    try:
-        body = response.json()
-    except ValueError:
-        return None
-    if not isinstance(body, dict) or body.get("code") != "stopped":
-        return None
-    control, scope = body.get("control"), body.get("scope")
-    if not (isinstance(control, str) and isinstance(scope, str)):
-        return None
-    if not (_STOP_TOKEN.match(control) and _STOP_TOKEN.match(scope)):
-        return None
-    return HostedStoppedError(control=control, scope=scope)
-
-
-# A 1.y Broker may add response fields; a 1.0 client ignores them (§10).
 class _PairingWire(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -137,19 +184,8 @@ class _SessionWire(BaseModel):
     refresh_expires_at: datetime
 
 
-class HostedResourceWire(BaseModel):
-    """One selected resource of a connection, as GET /v1/connections lists it."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    external_id: str
-    display_name: str
-    media_type: str
-    operations: tuple[str, ...]
-
-
 class HostedConnectionWire(BaseModel):
-    """One entry of GET /v1/connections, as the Broker sends it (contract §5)."""
+    """One entry of GET /v1/connections: the grant's own connection."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -158,29 +194,58 @@ class HostedConnectionWire(BaseModel):
     external_identity: str
     status: HostedConnectionStatus
     operations: tuple[str, ...]
-    resources: tuple[HostedResourceWire, ...] = ()
+    #: OpenPassword lists the selected resources as plain strings.
+    resources: tuple[str, ...] = ()
     connection_revision: str | None = Field(
         default=None, pattern=CONNECTION_REVISION_PATTERN
     )
 
 
-class ZEOconnectHTTPTransport:
-    """Authenticated member-API transport with no database-facing surface."""
+def _decode_json(response: httpx.Response, *, effectful: bool) -> JsonValue:
+    """The JSON body of a success answer.
+
+    For an effectful call an unreadable body is an unknown outcome, not a
+    shape error. Truncated JSON, bytes that are not UTF-8, and an integer
+    literal over CPython's digit limit all land here; the size limit stays,
+    as a guard against a denial of service.
+    """
+    if len(response.content) > _MAX_JSON_BYTES:
+        if effectful:
+            raise HostedResponseUnreadableError() from None
+        raise HostedClientError("hosted response exceeds the client limit")
+    try:
+        return cast(JsonValue, response.json())
+    except Exception:
+        if effectful:
+            raise HostedResponseUnreadableError() from None
+        raise HostedClientError("hosted response shape is invalid") from None
+
+
+class OpenPasswordHTTPTransport:
+    """Authenticated member-API transport with no database-facing surface.
+
+    Every request carries ``OpenPassword-Host``, made by the host service on
+    this machine. A request is never sent without it.
+    """
 
     def __init__(
         self,
         *,
         session_store: SecureSessionStore,
-        base_url: str = ZEOCONNECT_PRODUCTION_ORIGIN,
+        base_url: str = OPENPASSWORD_PRODUCTION_ORIGIN,
         allow_development_origin: bool = False,
         http_client: httpx.Client | None = None,
         clock: Callable[[], datetime] | None = None,
+        host_proof: HostProof | None = None,
+        host_socket: str | None = None,
     ) -> None:
         self._base_url = _validated_origin(
             base_url, allow_development=allow_development_origin
         )
         self._session_store = session_store
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._host_proof = host_proof
+        self._host_socket = host_socket
         self._client = http_client or httpx.Client(
             base_url=self._base_url,
             timeout=httpx.Timeout(30.0, connect=10.0),
@@ -275,7 +340,12 @@ class ZEOconnectHTTPTransport:
                         status=wire.status,
                         operations=operations,
                         resources=tuple(
-                            HostedResourceSummary.model_validate(resource.model_dump())
+                            HostedResourceSummary(
+                                external_id=resource,
+                                display_name=resource,
+                                media_type="application/octet-stream",
+                                operations=operations,
+                            )
                             for resource in wire.resources
                         ),
                         connection_revision=wire.connection_revision,
@@ -289,11 +359,12 @@ class ZEOconnectHTTPTransport:
                 "managed execution requires the Runtime effect service"
             )
         body = request.model_dump(mode="json", exclude_none=True)
-        # Only a safe read gets a second attempt, and only when no Broker
-        # response arrived. A Broker 503 is an outage, never retried by status
-        # (contract §9), and an effectful operation is sent at most once per
-        # session (a 401 is refused before anything runs).
-        attempts = 2 if request.operation_id in _SAFE_RETRY_OPERATIONS else 1
+        # Only a safe read gets a second attempt, and only when no response
+        # arrived. A 503 is an outage, never retried by status, and an
+        # effectful operation is sent at most once per session (a 401 is
+        # refused before anything runs).
+        safe_read = request.operation_id in _SAFE_RETRY_OPERATIONS
+        attempts = 2 if safe_read else 1
         for attempt in range(attempts):
             try:
                 payload = self._authorized(
@@ -303,7 +374,7 @@ class ZEOconnectHTTPTransport:
                         json_body=body,
                         session=current,
                         authenticated=True,
-                        fenced=request.expect is not None,
+                        effectful=not safe_read,
                     )
                 )
             except HostedUnreachableError:
@@ -313,6 +384,10 @@ class ZEOconnectHTTPTransport:
             try:
                 return HostedOperationResponse.model_validate(payload)
             except ValidationError:
+                # A 2xx that decoded but fits no response shape says nothing
+                # about the effect: for an effectful call the outcome is unknown.
+                if not safe_read:
+                    raise HostedResponseUnreadableError() from None
                 raise HostedClientError(
                     "hosted operation response is invalid"
                 ) from None
@@ -330,10 +405,12 @@ class ZEOconnectHTTPTransport:
         )
 
     def _fetch(self, artifact_id: str, max_bytes: int, session: DeviceSession) -> bytes:
+        path = f"/v1/artifacts/{artifact_id}"
+        headers = self._signed_headers(
+            "GET", path, session=session, body_text="", content_type=None
+        )
         try:
-            with self._client.stream(
-                "GET", f"/v1/artifacts/{artifact_id}", headers=self._headers(session)
-            ) as response:
+            with self._client.stream("GET", path, headers=headers) as response:
                 self._validate_response(response)
                 content = bytearray()
                 for chunk in response.iter_bytes():
@@ -360,74 +437,8 @@ class ZEOconnectHTTPTransport:
         content_type: str,
         body: bytes,
     ) -> dict[str, JsonValue]:
-        """Send one upload chunk through ZEOconnect, which adds the channel token.
-
-        The fallback when YouTube refuses an upload link without a token. ZEOconnect
-        checks the seal it issued with the session, so only links it opened can be
-        relayed; the token never leaves custody.
-        """
-        if len(body) > YOUTUBE_RELAY_MAX_CHUNK_BYTES:
-            raise HostedClientError("relay chunk exceeds the client limit")
-        if is_managed_execution():
-            raise HostedClientError("managed execution forbids member API fallback")
-        return self._authorized(
-            lambda current: self._relay(
-                current,
-                connection_id=connection_id,
-                link=link,
-                seal=seal,
-                content_range=content_range,
-                content_type=content_type,
-                body=body,
-            )
-        )
-
-    def _relay(
-        self,
-        session: DeviceSession,
-        *,
-        connection_id: str,
-        link: str,
-        seal: str,
-        content_range: str,
-        content_type: str,
-        body: bytes,
-    ) -> dict[str, JsonValue]:
-        headers = {
-            **self._headers(session),
-            "Content-Type": "application/octet-stream",
-            "X-Zeo-Connection": connection_id,
-            "X-Zeo-Upload-Link": link,
-            "X-Zeo-Relay-Seal": seal,
-            "X-Zeo-Content-Range": content_range,
-            "X-Zeo-Content-Type": content_type,
-        }
-        try:
-            response = self._client.post(
-                "/v1/youtube/uploads:relay",
-                content=body,
-                headers=headers,
-                timeout=httpx.Timeout(300.0, connect=15.0),
-            )
-        except httpx.TransportError as error:
-            raise self._unreachable(error) from None
-        # Only a Broker-produced 5xx is an outage. A headerless one came from
-        # something in front of the Broker and is a terminal protocol failure.
-        _require_protocol(response)
-        if response.status_code in {502, 503, 504}:
-            # ZEOconnect could not reach YouTube (or Google's token endpoint):
-            # transient, so the transfer probes again and resumes.
-            raise HostedUnavailableError()
-        self._validate_response(response)
-        if len(response.content) > _MAX_JSON_BYTES:
-            raise HostedClientError("hosted response exceeds the client limit")
-        try:
-            payload = response.json()
-        except Exception:
-            raise HostedClientError("hosted response shape is invalid") from None
-        if not isinstance(payload, dict) or not isinstance(payload.get("status"), int):
-            raise HostedClientError("hosted response shape is invalid")
-        return cast(dict[str, JsonValue], payload)
+        """Refuse: OpenPassword offers no upload relay, so nothing is sent."""
+        raise HostedClientError(_RELAY_UNAVAILABLE)
 
     def revoke_device(self, session: DeviceSession) -> None:
         self._request_json(
@@ -443,11 +454,11 @@ class ZEOconnectHTTPTransport:
         call: Callable[[DeviceSession], T],
         session: DeviceSession | None = None,
     ) -> T:
-        """Run ``call``; after a Broker 401, refresh once and run it once more.
+        """Run ``call``; after a 401, refresh once and run it once more.
 
         A 401 is answered before anything runs, so the second call is the
         same request, never a second effect. A second 401 means the device
-        must be paired again (contract 1.0.0 §9).
+        must be paired again.
         """
         current = session or self._active_session()
         try:
@@ -461,7 +472,7 @@ class ZEOconnectHTTPTransport:
             raise HostedSessionError(_REPAIR) from None
 
     def _unreachable(self, error: httpx.TransportError) -> HostedUnreachableError:
-        if self._base_url == ZEOCONNECT_PRODUCTION_ORIGIN and isinstance(
+        if self._base_url == OPENPASSWORD_PRODUCTION_ORIGIN and isinstance(
             error, (httpx.ConnectError, httpx.ConnectTimeout)
         ):
             return HostedUnreachableError(_OFF_NETWORK.format(origin=self._base_url))
@@ -480,11 +491,11 @@ class ZEOconnectHTTPTransport:
     def _refreshed(self, used: DeviceSession) -> DeviceSession:
         """Refresh ``used`` and save the result, unless another process already did.
 
-        Refresh tokens are single use (contract 1.0.0 §4). A process sharing
-        this store, such as a YouTube run beside the retention sweep, may
-        rotate the pair first. So the store is read again before refreshing,
-        and again if the refresh is refused. A pair rotated by the other
-        process is used, never reported as "pair this device again".
+        Refresh tokens are single use. A process sharing this store, such as
+        a YouTube run beside the retention sweep, may rotate the pair first.
+        So the store is read again before refreshing, and again if the refresh
+        is refused. A pair rotated by the other process is used, never
+        reported as "pair this device again".
 
         A narrow window remains. If the refusal is read before the other
         process has saved its rotated pair, the refusal stands.
@@ -518,105 +529,128 @@ class ZEOconnectHTTPTransport:
         session: DeviceSession | None = None,
         authenticated: bool,
         expect_empty: bool = False,
-        fenced: bool = False,
+        effectful: bool = False,
     ) -> JsonValue | None:
+        """Send one request and return its JSON answer.
+
+        ``effectful`` is set for an invocation that may have acted: a success
+        status whose body cannot be read then says the outcome is unknown
+        (``HostedResponseUnreadableError``), never a plain shape error that a
+        caller might retry under a new key.
+        """
         if is_managed_execution():
             raise HostedClientError("managed execution forbids member API fallback")
-        headers = self._headers(session) if authenticated else self._headers(None)
+        body_text = ""
         if json_body is not None:
-            # NaN and +-Infinity are not JSON, and the Broker refuses them. httpx
-            # 0.27 would send them, so refuse here whatever httpx is installed.
+            # The host proof signs the exact text sent, so the body is encoded
+            # once here, compactly, and sent unchanged. NaN and +-Infinity are
+            # not JSON and are refused.
             try:
-                encoded = json.dumps(
+                body_text = json.dumps(
                     json_body,
                     ensure_ascii=False,
                     separators=(",", ":"),
                     allow_nan=False,
-                ).encode()
+                )
             except ValueError:
                 raise HostedClientError(
                     "hosted request holds a number JSON cannot carry"
                 ) from None
-            if len(encoded) > _MAX_REQUEST_BYTES:
+            if len(body_text.encode()) > _MAX_REQUEST_BYTES:
                 raise HostedClientError("hosted request exceeds the client limit")
+        headers = self._signed_headers(
+            method,
+            path,
+            session=session if authenticated else None,
+            body_text=body_text,
+            content_type="application/json" if json_body is not None else None,
+        )
         try:
             response = self._client.request(
-                method, path, json=json_body, headers=headers
+                method,
+                path,
+                content=body_text.encode() if json_body is not None else None,
+                headers=headers,
             )
         except httpx.TransportError as error:
             raise self._unreachable(error) from None
-        self._validate_response(response, fenced=fenced)
+        self._validate_response(response)
         if expect_empty:
             if response.content:
                 raise HostedClientError("hosted response shape is invalid")
             return None
-        if len(response.content) > _MAX_JSON_BYTES:
-            raise HostedClientError("hosted response exceeds the client limit")
-        try:
-            return cast(JsonValue, response.json())
-        except Exception:
-            raise HostedClientError("hosted response shape is invalid") from None
+        return _decode_json(response, effectful=effectful)
 
-    def _validate_response(
-        self, response: httpx.Response, *, fenced: bool = False
-    ) -> None:
+    def _validate_response(self, response: httpx.Response) -> None:
         if response.is_redirect:
             raise HostedClientError("hosted redirect is forbidden")
         _require_protocol(response)
         status = response.status_code
         if status == 401:
             raise _BearerRefusedError()
-        if status == 403:
-            _raise_named_403(response)
+        if status == 403 and _detail(response) == _HOST_REQUIRED_DETAIL:
+            raise HostedHostProofError()
         if status == 426:
             raise HostedUpgradeRequiredError()
         if status in {409, 425, 428} and _is_pending(response):
             raise HostedClientError("hosted request is pending")
-        if status == 422 and fenced:
-            # A 1.1 Broker refuses expect this way (contract 1.2.0 §6a). The
-            # request is never resent without it.
-            raise HostedFenceUnsupportedError("invalid_fenced_request")
-        if status == 503:
-            # An outage the Broker reported (council ruling E7): not a stop,
-            # not a refusal, and not proof the request was never accepted.
+        if status in {429, 503}:
+            # Rate limited or an outage: not a refusal, and not proof the
+            # request was never accepted.
             raise HostedUnavailableError()
-        if status == 400:
+        if status in {400, 409}:
             _raise_marked_refusal(response)
         if status >= 400:
-            # Not evidence of non-acceptance either: only a stop is positive.
             raise HostedClientError("hosted request was refused")
 
-    @staticmethod
-    def _headers(session: DeviceSession | None) -> dict[str, str]:
+    def _signed_headers(
+        self,
+        method: str,
+        path: str,
+        *,
+        session: DeviceSession | None,
+        body_text: str,
+        content_type: str | None,
+    ) -> dict[str, str]:
+        """Headers for one request, with the host proof made before sending."""
         headers = {
-            ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION,
-            ZEOCONNECT_CAPABILITIES_HEADER: _CAPABILITIES,
+            OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION,
+            OPENPASSWORD_CAPABILITIES_HEADER: _CAPABILITIES,
         }
+        authorization = ""
         if session is not None:
-            headers["Authorization"] = (
-                "Bearer " + session.access_token.get_secret_value()
-            )
+            authorization = "Bearer " + session.access_token.get_secret_value()
+            headers["Authorization"] = authorization
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        fingerprint = request_fingerprint(
+            origin=self._base_url,
+            method=method,
+            path=path,
+            authorization=authorization,
+            body=body_text,
+        )
+        headers[OPENPASSWORD_HOST_HEADER] = self._proof()(fingerprint)
         return headers
 
-
-def _raise_named_403(response: httpx.Response) -> None:
-    """Raise the stop or the 1.4.0 access refusal a 403 names, if exactly one."""
-    if (stop := _stop(response)) is not None:
-        raise stop
-    if (refusal := _code(response)) in ACCESS_REFUSALS:
-        # Contract 1.4.0 §9: every endpoint but :invoke answers these as
-        # 403 {"code": <name>}, before custody. Nothing happened.
-        raise HostedAccessRefusedError(cast("AccessRefusal", refusal))
+    def _proof(self) -> HostProof:
+        if self._host_proof is not None:
+            return self._host_proof
+        socket_path = self._host_socket or os.environ.get(OPENPASSWORD_HOST_SOCKET_ENV)
+        if not socket_path:
+            raise HostedHostProofError(_HOST_SOCKET_UNSET)
+        return socket_host_proof(socket_path)
 
 
 def _raise_marked_refusal(response: httpx.Response) -> None:
-    """Raise the reason a 400 names, if it names one exactly."""
-    code = _code(response)
-    if code == _CONNECTION_CHANGED_CODE or _detail(response) == _CONNECTION_CHANGED:
+    """Raise the reason a 400 or 409 names, if it names one exactly."""
+    code, detail = _code(response), _detail(response)
+    if _CONNECTION_CHANGED_CODE in {code, detail} or (
+        response.status_code == 409 and detail == _CONNECTION_CHANGED_DETAIL
+    ):
         raise HostedConnectionChangedError()
-    if code == REQUEST_CHANGED_UNDER_KEY:
-        # Contract 1.2.1 §6a.5, marked for a declared client. The key's
-        # original outcome stands; a changed request needs a new key.
+    if REQUEST_CHANGED_UNDER_KEY in {code, detail}:
+        # The key's original outcome stands; a changed request needs a new key.
         raise HostedRequestChangedError()
 
 
@@ -637,10 +671,7 @@ def _code(response: httpx.Response) -> object:
 
 
 def _is_pending(response: httpx.Response) -> bool:
-    try:
-        return bool(response.json().get("code") == "authorization_pending")
-    except (AttributeError, ValueError):
-        return False
+    return _code(response) == "authorization_pending"
 
 
 def _session(wire: _SessionWire) -> DeviceSession:
@@ -669,11 +700,11 @@ def _operations_by_service(
 def _validated_origin(value: str, *, allow_development: bool) -> str:
     parsed = urlsplit(value)
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise ValueError("ZEOconnect base URL must be an origin without credentials")
+        raise ValueError("OpenPassword base URL must be an origin without credentials")
     if parsed.path not in {"", "/"}:
-        raise ValueError("ZEOconnect base URL must not contain a path")
+        raise ValueError("OpenPassword base URL must not contain a path")
     origin = f"{parsed.scheme}://{parsed.netloc}"
-    if origin == ZEOCONNECT_PRODUCTION_ORIGIN:
+    if origin == OPENPASSWORD_PRODUCTION_ORIGIN:
         return origin
     development_hosts = {"localhost", "127.0.0.1", "::1"}
     if (
@@ -682,14 +713,19 @@ def _validated_origin(value: str, *, allow_development: bool) -> str:
         and parsed.hostname in development_hosts
     ):
         return origin
-    raise ValueError("ZEOconnect base URL is not an approved origin")
+    raise ValueError("OpenPassword base URL is not an approved origin")
 
 
 __all__ = [
+    "OPENPASSWORD_CAPABILITIES_HEADER",
+    "OPENPASSWORD_HOST_HEADER",
+    "OPENPASSWORD_HOST_SOCKET_ENV",
+    "OPENPASSWORD_PRODUCTION_ORIGIN",
+    "OPENPASSWORD_PROTOCOL_HEADER",
+    "OPENPASSWORD_PROTOCOL_VERSION",
     "YOUTUBE_RELAY_MAX_CHUNK_BYTES",
-    "ZEOCONNECT_CAPABILITIES_HEADER",
-    "ZEOCONNECT_PRODUCTION_ORIGIN",
-    "ZEOCONNECT_PROTOCOL_HEADER",
-    "ZEOCONNECT_PROTOCOL_VERSION",
-    "ZEOconnectHTTPTransport",
+    "HostProof",
+    "OpenPasswordHTTPTransport",
+    "request_fingerprint",
+    "socket_host_proof",
 ]

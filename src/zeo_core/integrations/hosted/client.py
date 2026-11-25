@@ -1,4 +1,4 @@
-"""Typed, credential-free client boundary for ZEOconnect operations."""
+"""Typed, credential-free client boundary for OpenPassword operations."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ class HostedOperationRequest(BaseModel):
 
     connection_id: str = Field(..., min_length=1, max_length=200)
     # Compatibility-only input. New managed-profile callers leave this unset;
-    # ZEOconnect derives the immutable revision from the authenticated
+    # OpenPassword derives the immutable revision from the authenticated
     # connection and returns it in the broker receipt. Existing 0.9 callers
     # may continue to send their binding until the private server migrates.
     connector_revision: str | None = Field(default=None, min_length=1, max_length=200)
@@ -175,7 +175,7 @@ class HostedOperationResponse(BaseModel):
 
 @runtime_checkable
 class HostedAuthorizedTransport(Protocol):
-    """Authenticated transport owned by ZEOconnect pairing/custody code."""
+    """Authenticated transport owned by OpenPassword pairing/custody code."""
 
     def invoke(self, request: HostedOperationRequest) -> HostedOperationResponse: ...
 
@@ -214,7 +214,7 @@ class HostedClientError(RuntimeError):
 
 
 class HostedSessionError(HostedClientError):
-    """This device has no usable ZEOconnect session: pair it again.
+    """This device has no usable OpenPassword session: pair it again.
 
     Raised when there is no stored session, it has expired, or the Broker
     refused it twice. A caller keys on the type, never on the message.
@@ -239,6 +239,47 @@ class HostedUnreachableError(HostedUnavailableError):
     """No Broker response arrived: the connection failed or broke off."""
 
 
+class HostedResponseUnreadableError(HostedClientError):
+    """OpenPassword answered an effectful call with a body this client cannot read.
+
+    The answer is a success status, so the request was accepted, but its body
+    is unreadable: truncated, not UTF-8, not JSON, an integer literal over
+    CPython's digit limit, over the client's size limit, or valid JSON that
+    does not fit the response schema. The outcome is unknown and the call may
+    have been dispatched. A caller replays the SAME idempotency key, which
+    returns the stored outcome, and never uses a new key: a new key would act
+    or spend again. Reads say nothing about an effect and keep the plain
+    shape error.
+    """
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(
+            message
+            or "OpenPassword answered but its answer could not be read; the call"
+            " may have been dispatched: ask the same request again with the"
+            " same idempotency key, which replays its outcome, and never use"
+            " a new key"
+        )
+
+
+class HostedHostProofError(HostedClientError):
+    """The host proof is missing, could not be made, or was refused.
+
+    Every request to OpenPassword carries a proof from the OpenPassword host
+    service on this machine. Nothing was sent when the proof could not be made.
+    A refusal ("approved host required") means the proof was missing, expired,
+    replayed, signed over other text, or from a host that is not approved for
+    this pairing. It is no proof that an earlier attempt was not accepted.
+    """
+
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(
+            message
+            or "OpenPassword refused the host proof: this machine is not an"
+            " approved host for this pairing"
+        )
+
+
 class HostedStoppedError(HostedClientError):
     """The Broker positively reported an operational stop (contract 1.0.0 §9).
 
@@ -255,11 +296,11 @@ class HostedStoppedError(HostedClientError):
 FenceUnsupportedReason = Literal["no_revision", "invalid_fenced_request"]
 _FENCE_UNSUPPORTED: dict[str, str] = {
     "no_revision": (
-        "ZEOconnect Broker listed no connection revision, so it cannot check"
+        "OpenPassword listed no connection revision, so it cannot check"
         " the expected connection binding; the request was not sent"
     ),
     "invalid_fenced_request": (
-        "ZEOconnect Broker refused the fenced request as invalid: either it"
+        "OpenPassword refused the fenced request as invalid: either it"
         " cannot check the expected binding or the request itself is invalid;"
         " the request was not sent unfenced"
     ),
@@ -290,14 +331,14 @@ class HostedConnectionChangedError(HostedClientError):
     or credential, so this connection id can't serve fresh calls.
 
     The Broker refuses before custody or any provider call, and records
-    nothing. The connection needs ZEOconnect's repair path. Retrying won't
+    nothing. The connection needs OpenPassword's repair path. Retrying won't
     help, and this is no proof that an earlier attempt was not accepted.
     """
 
     def __init__(self) -> None:
         super().__init__(
-            "ZEOconnect connection changed since it was enrolled; repair it in"
-            " ZEOconnect before using it again"
+            "OpenPassword connection changed since it was enrolled; repair it in"
+            " OpenPassword before using it again"
         )
 
 
@@ -327,16 +368,16 @@ ACCESS_REFUSALS: Final[frozenset[str]] = frozenset(
 #: The way back, for each refusal (contract 1.4.0 companion §2.5).
 ACCESS_GUIDANCE: Final[Mapping[str, str]] = {
     "door_required": (
-        "ZEOconnect refused a seat's grant: seats reach the Broker only through"
+        "OpenPassword refused a seat's grant: seats reach the Broker only through"
         " ZEO-RT's front door, with zeo, not with zeocore"
     ),
     "app_identity_unverified": (
-        "ZEOconnect refused this product's grant: it is accepted only from the"
+        "OpenPassword refused this product's grant: it is accepted only from the"
         " product's own macOS service user (zs-<product>), never from another"
         " user such as rodbot or an author's own login"
     ),
     "no_principal": (
-        "ZEOconnect refused a grant that is adopted as no principal: the owner"
+        "OpenPassword refused a grant that is adopted as no principal: the owner"
         " must adopt this device grant as the product's principal first"
     ),
 }
@@ -378,7 +419,7 @@ class HostedUpgradeRequiredError(HostedClientError):
 
     def __init__(self) -> None:
         super().__init__(
-            "ZEOconnect Broker does not accept this zeocore's protocol;"
+            "OpenPassword does not accept this zeocore's protocol;"
             " upgrade zeocore to use hosted access"
         )
 
@@ -505,6 +546,8 @@ __all__ = [
     "HostedOperationResponse",
     "HostedOperationStatus",
     "HostedRequestChangedError",
+    "HostedResponseUnreadableError",
+    "HostedHostProofError",
     "HostedStoppedError",
     "HostedUnavailableError",
     "HostedUnreachableError",
