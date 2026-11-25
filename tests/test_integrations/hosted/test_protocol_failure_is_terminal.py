@@ -1,17 +1,9 @@
-"""A Broker response without its protocol header is a terminal protocol failure.
-
-The council's E5 ruling (org #787): on every Broker-protocol response, HTTP
-errors included, a missing or incompatible ``ZEOconnect-Protocol-Version`` ends
-that operation. Nothing retries, refreshes, reconciles or replays around it,
-and a headerless refusal is never read as a stop. A recognized stop carries
-the header and the agreed shape.
-"""
+"""OpenPassword protocol failures are terminal, including on HTTP errors."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
-from pathlib import Path
 
 import httpx
 import pytest
@@ -23,26 +15,17 @@ from tests.test_integrations.hosted.test_transport import (
     session,
     transport,
 )
-from zeo_core.integrations.google.youtube.relay import RelayByteHttp
-from zeo_core.integrations.google.youtube.transfer import (
-    FileIdentity,
-    ResumableTransfer,
-    TransferOutcome,
-    TransferState,
-)
 from zeo_core.integrations.hosted import (
     OPENPASSWORD_PROTOCOL_HEADER,
     HostedClientError,
-    HostedStoppedError,
     InMemorySecureSessionStore,
     PairingPendingError,
 )
 
 Answer = Callable[[int, object, httpx.Request], httpx.Response]
-# A missing header: not from the Broker. Another value, or two: a mismatch.
-PROTOCOL_FAILURE = "did not come from the Broker|protocol version is incompatible"
-STOP = {"code": "stopped", "control": "dispatch", "scope": "global"}
-LINK = "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=u1"
+# A missing header: not from OpenPassword. Another value, or two: a mismatch.
+PROTOCOL_FAILURE = "did not come from OpenPassword|protocol version is incompatible"
+REFUSAL = {"detail": "operation not allowed"}
 
 
 def headerless(
@@ -92,7 +75,7 @@ def test_the_one_retried_operation_is_not_retried_on_a_protocol_failure(
 
     def handler(http_request: httpx.Request) -> httpx.Response:
         sent.append(http_request)
-        return answer(status, STOP, http_request)
+        return answer(status, REFUSAL, http_request)
 
     hosted, store = transport(httpx.MockTransport(handler))
     store.save(session(NOW))
@@ -102,26 +85,25 @@ def test_the_one_retried_operation_is_not_retried_on_a_protocol_failure(
     assert len(sent) == 1
 
 
-def test_a_recognized_stop_needs_the_header_and_is_still_sent_once() -> None:
+def test_a_403_with_the_protocol_header_is_refused_once() -> None:
     sent: list[httpx.Request] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
         sent.append(http_request)
-        return response(403, STOP, request=http_request)
+        return response(403, REFUSAL, request=http_request)
 
     hosted, store = transport(httpx.MockTransport(handler))
     store.save(session(NOW))
 
-    with pytest.raises(HostedStoppedError) as stopped:
+    with pytest.raises(HostedClientError, match="hosted request was refused"):
         hosted.invoke(request("google.drive.file.download"))
-    assert (stopped.value.control, stopped.value.scope) == ("dispatch", "global")
     assert len(sent) == 1
 
 
 @BAD_HEADERS
-def test_a_headerless_stop_body_is_never_read_as_a_refusal(answer: Answer) -> None:
+def test_an_untrusted_protocol_body_is_never_read_as_a_refusal(answer: Answer) -> None:
     def handler(http_request: httpx.Request) -> httpx.Response:
-        return answer(403, STOP, http_request)
+        return answer(403, REFUSAL, http_request)
 
     hosted, store = transport(httpx.MockTransport(handler))
     store.save(session(NOW))
@@ -162,7 +144,7 @@ def test_a_headerless_pending_answer_ends_pairing(answer: Answer) -> None:
                     "pairing_id": "pair-1",
                     "device_code": "device-code",
                     "user_code": "ABCD-EFGH",
-                    "verification_url": "https://connect.zeroemployee.org/pair",
+                    "verification_url": "https://pass.zeo.ac/pair",
                     "expires_at": (NOW + timedelta(minutes=10)).isoformat(),
                     "interval_seconds": 5,
                 },
@@ -176,75 +158,3 @@ def test_a_headerless_pending_answer_ends_pairing(answer: Answer) -> None:
     with pytest.raises(HostedClientError, match=PROTOCOL_FAILURE) as caught:
         hosted.poll_pairing(challenge)
     assert not isinstance(caught.value, PairingPendingError)
-
-
-def _relayed_upload(
-    tmp_path: Path, answer: Answer, status: int
-) -> tuple[TransferOutcome, list[httpx.Request], list[float]]:
-    video = tmp_path / "video.mp4"
-    video.write_bytes(b"0123456789")
-    sent: list[httpx.Request] = []
-
-    def handler(http_request: httpx.Request) -> httpx.Response:
-        sent.append(http_request)
-        return answer(status, STOP, http_request)
-
-    hosted, store = transport(httpx.MockTransport(handler))
-    store.save(session(NOW))
-    sleeps: list[float] = []
-    outcome = ResumableTransfer(
-        url=LINK,
-        file=FileIdentity(
-            path=video,
-            size_bytes=10,
-            mtime_ms=video.stat().st_mtime_ns // 1_000_000,
-        ),
-        mime_type="video/mp4",
-        http=RelayByteHttp(
-            hosted, connection_id="con_youtube0001", seal="s", mime_type="video/mp4"
-        ),
-        sleep=sleeps.append,
-    ).run()
-    return outcome, sent, sleeps
-
-
-@BAD_HEADERS
-@pytest.mark.parametrize("status", [403, 502, 503, 504])
-def test_a_headerless_relay_answer_ends_the_upload_as_a_failure_not_a_stop(
-    tmp_path: Path, answer: Answer, status: int
-) -> None:
-    outcome, sent, sleeps = _relayed_upload(tmp_path, answer, status)
-
-    assert outcome.state is TransferState.REJECTED
-    assert len(sent) == 1
-    assert sleeps == []
-
-
-def test_a_recognized_relay_stop_is_a_refusal_after_one_request(
-    tmp_path: Path,
-) -> None:
-    def stopped(
-        status: int, payload: object, http_request: httpx.Request
-    ) -> httpx.Response:
-        return response(status, payload, request=http_request)
-
-    outcome, sent, sleeps = _relayed_upload(tmp_path, stopped, 403)
-
-    assert outcome.state is TransferState.REFUSED
-    assert len(sent) == 1
-    assert sleeps == []
-
-
-def test_a_broker_outage_with_the_header_is_still_retried(tmp_path: Path) -> None:
-    """A 503 with the header: the contract's outage, so it is retried."""
-
-    def outage(
-        status: int, payload: object, http_request: httpx.Request
-    ) -> httpx.Response:
-        return response(status, {"code": "unavailable"}, request=http_request)
-
-    outcome, sent, sleeps = _relayed_upload(tmp_path, outage, 503)
-
-    assert outcome.state is TransferState.PAUSED
-    assert len(sent) > 1
-    assert len(sleeps) == len(sent) - 1

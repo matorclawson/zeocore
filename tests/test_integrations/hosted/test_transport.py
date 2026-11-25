@@ -2,29 +2,38 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from socketserver import UnixStreamServer
+from threading import Thread
 
 import httpx
 import pytest
 from pydantic import SecretStr
 
 from zeo_core.integrations.hosted import (
+    OPENPASSWORD_HOST_HEADER,
     OPENPASSWORD_PROTOCOL_HEADER,
     OPENPASSWORD_PROTOCOL_VERSION,
     DeviceSession,
     HostedClientError,
     HostedConnectionStatus,
+    HostedHostProofError,
     HostedOperationRequest,
     HostedOperationStatus,
+    HostedResponseUnreadableError,
     HostedUnreachableError,
     InMemorySecureSessionStore,
-    PairingPendingError,
     OpenPasswordHTTPTransport,
+    PairingPendingError,
 )
 
-PRODUCTION = "https://connect.zeroemployee.org"
+PRODUCTION = "https://pass.zeo.ac"
+HOST_PROOF = "host.1.n.s"
 NOW = datetime(2026, 9, 6, 3, 0, tzinfo=UTC)
 
 
@@ -57,17 +66,50 @@ def transport(
     store: InMemorySecureSessionStore | None = None,
 ) -> tuple[OpenPasswordHTTPTransport, InMemorySecureSessionStore]:
     sessions = store or InMemorySecureSessionStore()
+    fingerprints: list[str] = []
+
+    def host_proof(fingerprint: str) -> str:
+        fingerprints.append(fingerprint)
+        return HOST_PROOF
+
+    def check(http_request: httpx.Request) -> httpx.Response:
+        assert http_request.headers[OPENPASSWORD_HOST_HEADER] == HOST_PROOF
+        assert fingerprints.pop(0) == _fingerprint(http_request)
+        return handler.handle_request(http_request)
+
     client = httpx.Client(
-        base_url=PRODUCTION, transport=handler, follow_redirects=False
+        base_url=PRODUCTION,
+        transport=httpx.MockTransport(check),
+        follow_redirects=False,
     )
     return (
         OpenPasswordHTTPTransport(
             session_store=sessions,
             http_client=client,
             clock=lambda: NOW,
+            host_proof=host_proof,
         ),
         sessions,
     )
+
+
+def _fingerprint(http_request: httpx.Request) -> str:
+    body = http_request.content
+    if body:
+        assert body == json.dumps(
+            json.loads(body), ensure_ascii=False, separators=(",", ":")
+        ).encode()
+    authorization = http_request.headers.get("Authorization", "").encode()
+    material = [
+        PRODUCTION,
+        http_request.method,
+        http_request.url.path,
+        hashlib.sha256(authorization).hexdigest(),
+        hashlib.sha256(body).hexdigest(),
+    ]
+    return hashlib.sha256(
+        json.dumps(material, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def request(operation: str = "google.drive.file.download") -> HostedOperationRequest:
@@ -91,9 +133,9 @@ def test_origin_is_fixed_and_supabase_is_not_a_client_configuration() -> None:
     store = InMemorySecureSessionStore()
     for rejected in (
         "https://project.supabase.co",
-        "https://user:password@connect.zeroemployee.org",
-        "https://connect.zeroemployee.org/private",
-        "https://connect.zeroemployee.org?token=value",
+        "https://user:password@pass.zeo.ac",
+        "https://pass.zeo.ac/private",
+        "https://pass.zeo.ac?token=value",
     ):
         with pytest.raises(ValueError, match="origin|credentials|path"):
             OpenPasswordHTTPTransport(session_store=store, base_url=rejected)
@@ -121,7 +163,7 @@ def test_pairing_uses_existing_routes_and_requires_protocol_version() -> None:
                     "pairing_id": "pair_12345678",
                     "device_code": "device-code-canary",
                     "user_code": "ABCD-EFGH",
-                    "verification_url": "https://connect.zeroemployee.org/device",
+                    "verification_url": "https://pass.zeo.ac/device",
                     "expires_at": (NOW + timedelta(minutes=10)).isoformat(),
                     "interval_seconds": 5,
                 },
@@ -155,14 +197,7 @@ def test_connection_catalog_is_sanitized_and_grouped_by_service() -> None:
                         "google.drive.file.download",
                         "google.docs.document.read",
                     ],
-                    "resources": [
-                        {
-                            "external_id": "file-selected",
-                            "display_name": "selected.csv",
-                            "media_type": "text/csv",
-                            "operations": ["google.drive.file.download"],
-                        }
-                    ],
+                    "resources": ["file-selected"],
                 }
             ],
             request=http_request,
@@ -175,6 +210,9 @@ def test_connection_catalog_is_sanitized_and_grouped_by_service() -> None:
 
     assert {item.service for item in catalog} == {"google.drive", "google.docs"}
     assert all(item.status is HostedConnectionStatus.ACTIVE for item in catalog)
+    assert {entry.external_id for item in catalog for entry in item.resources} == {
+        "file-selected"
+    }
     rendered = "".join(item.model_dump_json() for item in catalog)
     assert "organization_id" not in rendered
     assert "connector_revision" not in rendered
@@ -383,3 +421,119 @@ def test_session_and_response_shape_failures_are_sanitized() -> None:
     )
     with pytest.raises(HostedClientError, match="session is expired"):
         expired.invoke(request())
+
+
+def test_a_missing_host_socket_fails_before_http(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OPENPASSWORD_HOST_SOCKET", raising=False)
+
+    def unexpected(_: httpx.Request) -> httpx.Response:
+        pytest.fail("HTTP was attempted without host proof")
+
+    with httpx.Client(
+        base_url=PRODUCTION, transport=httpx.MockTransport(unexpected)
+    ) as http:
+        hosted = OpenPasswordHTTPTransport(
+            session_store=InMemorySecureSessionStore(), http_client=http
+        )
+        with pytest.raises(HostedHostProofError, match="OPENPASSWORD_HOST_SOCKET"):
+            hosted.begin_pairing(device_name="Test device")
+
+
+def test_host_socket_signs_the_exact_pairing_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signed_paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            signed_paths.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(HOST_PROOF.encode())
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    def pairing(http_request: httpx.Request) -> httpx.Response:
+        assert signed_paths == ["/" + _fingerprint(http_request)]
+        assert http_request.headers[OPENPASSWORD_HOST_HEADER] == HOST_PROOF
+        assert "Authorization" not in http_request.headers
+        assert json.loads(http_request.content) == {"device_name": "Bureau café"}
+        return response(
+            200,
+            {
+                "pairing_id": "pair-1",
+                "device_code": "throwaway",
+                "user_code": "ABCD-EFGH",
+                "verification_url": PRODUCTION + "/device",
+                "expires_at": (NOW + timedelta(minutes=10)).isoformat(),
+                "interval_seconds": 5,
+            },
+            request=http_request,
+        )
+
+    socket_path = str(tmp_path / "proof.sock")
+    monkeypatch.setenv("OPENPASSWORD_HOST_SOCKET", socket_path)
+    with UnixStreamServer(socket_path, Handler) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            with httpx.Client(
+                base_url=PRODUCTION, transport=httpx.MockTransport(pairing)
+            ) as http:
+                hosted = OpenPasswordHTTPTransport(
+                    session_store=InMemorySecureSessionStore(), http_client=http
+                )
+                assert hosted.begin_pairing(device_name="Bureau café").pairing_id == (
+                    "pair-1"
+                )
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def test_unreadable_effect_is_reconciled_with_the_same_key() -> None:
+    bodies: list[bytes] = []
+
+    def handler(http_request: httpx.Request) -> httpx.Response:
+        bodies.append(http_request.content)
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
+                content=b'{"incomplete":',
+                request=http_request,
+            )
+        return response(
+            200,
+            {
+                "status": "confirmed",
+                "execution_id": "effect-1",
+                "result": {"id": "post-1"},
+                "receipt": {"replayed": True},
+            },
+            request=http_request,
+        )
+
+    hosted, store = transport(httpx.MockTransport(handler))
+    store.save(session())
+    effect = request("bluesky.post.create")
+    with pytest.raises(HostedResponseUnreadableError, match="idempotency key"):
+        hosted.invoke(effect)
+    assert len(bodies) == 1
+    assert hosted.invoke(effect).replayed
+    assert len(bodies) == 2 and bodies[0] == bodies[1]
+    assert json.loads(bodies[1])["idempotency_key"] == effect.idempotency_key
+
+
+def test_no_retired_hosted_service_name_in_source() -> None:
+    source = Path(__file__).resolve().parents[3] / "src"
+    retired_name = "zeo" + "connect"
+    matches = [
+        path.relative_to(source).as_posix()
+        for path in source.rglob("*.py")
+        if retired_name in path.read_text().casefold()
+    ]
+    assert matches == []
