@@ -5,7 +5,7 @@
 This optional composition surface uses a paired device session rather than a
 provider API key in ZeoCore. Provider OAuth and token custody belong to
 ZEOconnect. Start with [test and production environments](environments.md),
-then follow the [complete pairing and service-resolution tutorial](../tutorials/zeoconnect-hosted-profile.md).
+then follow the [complete pairing and service-resolution tutorial](../tutorials/openpassword-hosted-profile.md).
 The current native slice supplies Drive, Docs and Bluesky bindings; it is not
 a claim that every local integration is available through the hosted service.
 Live operation also requires a compatible deployed ZEOconnect Member API.
@@ -181,9 +181,9 @@ not deployed membership, browser pairing or provider delivery.
    separation guidance. Select only disposable test resources. The OAuth
    browser must show the test account before consent is granted.
 3. In your client application construct `KeychainSecureSessionStore` on macOS,
-   `ZEOconnectHTTPTransport(session_store=store)`, and
+   `OpenPasswordHTTPTransport(session_store=store)`, and
    `build_hosted_runtime(transport=transport, session_store=store)`. The
-   [tutorial's pairing code](../tutorials/zeoconnect-hosted-profile.md#hosted-pairing-is-an-explicit-second-action)
+   [tutorial's pairing code](../tutorials/openpassword-hosted-profile.md#hosted-pairing-is-an-explicit-second-action)
    shows the exact requirement, challenge, browser approval and polling calls.
 4. Launch that application explicitly in test mode:
 

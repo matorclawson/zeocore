@@ -1,7 +1,7 @@
 """A product service user's device grant in one named file (operator, 2026-10-12).
 
 The operator's ruling: a product's service user (``zs-<product>``) keeps its
-ZEOconnect grant in a named file, 0600, in a 0700 directory owned by that
+OpenPassword grant in a named file, 0600, in a 0700 directory owned by that
 user. It is **opt-in, never a fallback**: it is used only when
 ``ZEOCORE_SESSION_FILE`` names it, and a Keychain that can't be read stays a
 refusal (client-access proposal §2 and §9, option A). ZEO-RT qualifies it on

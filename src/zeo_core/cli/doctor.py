@@ -30,7 +30,7 @@ from zeo_core.integrations.hosted.pairing import (
     InMemorySecureSessionStore,
     SecureStoreError,
 )
-from zeo_core.integrations.hosted.transport import ZEOCONNECT_PRODUCTION_ORIGIN
+from zeo_core.integrations.hosted.transport import OPENPASSWORD_PRODUCTION_ORIGIN
 
 from . import client
 from .protocol import (
@@ -52,7 +52,7 @@ EXTRAS: Final = (("release", "zeo_core.cli.release", "github", ("requests",)),)
 #: How long the Keychain may take. A locked login Keychain can wait on a dialog.
 KEYCHAIN_TIMEOUT: Final = 5.0
 ORIGIN_FIX: Final = (
-    "unset ZEOCONNECT_URL to use production, or set ZEOCONNECT_DEVELOPMENT=1 "
+    "unset OPENPASSWORD_URL to use production, or set OPENPASSWORD_DEVELOPMENT=1 "
     "for a development Broker"
 )
 
@@ -94,7 +94,7 @@ def _file_fix(reason: str) -> str:
     """The step for one of the session file's fixed refusals (no path, no value)."""
     if "another Broker" in reason:
         return (
-            "pair this file again with zeocore login, or point ZEOCONNECT_URL at "
+            "pair this file again with zeocore login, or point OPENPASSWORD_URL at "
             "the Broker it was paired with"
         )
     if "invalid" in reason or "too large" in reason:
@@ -189,13 +189,13 @@ def _pairing(
     session: DeviceSession | None, *, store_ok: bool, origin_ok: bool
 ) -> Check:
     next_command = "zeocore login"
-    who = "a person, who approves the pairing in ZEOconnect"
+    who = "a person, who approves the pairing in OpenPassword"
     if not origin_ok:
         # Login would fail on the same origin, so no person can fix this yet.
         return _check(
             "pairing",
             False,
-            "not checked: ZEOCONNECT_URL is not an allowed Broker origin",
+            "not checked: OPENPASSWORD_URL is not an allowed Broker origin",
             next_command=ORIGIN_FIX,
         )
     if not store_ok:
@@ -232,20 +232,20 @@ def _pairing(
 
 
 def _origin() -> Check:
-    production = client.origin() == ZEOCONNECT_PRODUCTION_ORIGIN
-    development = os.environ.get("ZEOCONNECT_DEVELOPMENT") == "1"
+    production = client.origin() == OPENPASSWORD_PRODUCTION_ORIGIN
+    development = os.environ.get("OPENPASSWORD_DEVELOPMENT") == "1"
     try:
         client.make_transport(InMemorySecureSessionStore()).close()
     except ValueError:
         return _check(
-            "zeoconnect_url",
+            "openpassword_url",
             False,
-            "ZEOCONNECT_URL is not an allowed Broker origin",
+            "OPENPASSWORD_URL is not an allowed Broker origin",
             next_command=ORIGIN_FIX,
             origin="production" if production else "custom",
         )
     return _check(
-        "zeoconnect_url",
+        "openpassword_url",
         True,
         "the Broker origin is allowed",
         origin="production" if production else "custom",

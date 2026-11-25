@@ -76,7 +76,7 @@ def test_catalogue_covers_entrypoints_and_nonentry_setup_tracks() -> None:
             if profile.profile != ExecutionProfile.LOCAL
         )
     assert setup_manifest("missing") is None
-    onboarding = setup_manifest("zeoconnect")
+    onboarding = setup_manifest("openpassword")
     assert onboarding is not None and onboarding.surface == "onboarding"
 
 

@@ -28,7 +28,7 @@ JSON already, so `zeocore help` without `--json` answers the same.
 |---|---|---|
 | `help [--json]` | no | the machine catalogue |
 | `version` | no | the release, `cli_protocol`, the ZEOconnect protocol, the commands |
-| `doctor [--profile P]` | no | is this machine ready: Python, session store, pairing, `ZEOCONNECT_URL`, extras; see below |
+| `doctor [--profile P]` | no | is this machine ready: Python, session store, pairing, `OPENPASSWORD_URL`, extras; see below |
 | `schema list` | no | the stable schema names |
 | `schema <name>` | no | that contract as JSON Schema 2020-12 |
 | `validate <name>` | yes | `{"ok": true, "value": …}`, the normalized value, or `{"ok": false, "errors": [{"loc": […], "type": …}]}` |
@@ -52,7 +52,7 @@ fixes it, and `who` when someone other than the caller must act.
 | Check | Passes when | When it fails, `next` is |
 |---|---|---|
 | `python` | Python meets the package's floor, 3.14 | `uv tool install --python 3.14 zeocore` |
-| `zeoconnect_url` | `ZEOCONNECT_URL` is unset or an allowed Broker origin | unset it, or set `ZEOCONNECT_DEVELOPMENT=1` for a development Broker |
+| `zeoconnect_url` | `OPENPASSWORD_URL` is unset or an allowed Broker origin | unset it, or set `OPENPASSWORD_DEVELOPMENT=1` for a development Broker |
 | `session_store` | the Keychain (asked for at most 5 s), or the file `ZEOCORE_SESSION_FILE` names, is readable | how to make the store usable, for that refusal |
 | `pairing` | this profile holds a grant that hasn't expired | `zeocore login`, by `who`: a person, who approves it in ZEOconnect |
 | `extra:github` | `zeocore release` can load | `pip install 'zeocore[github]'` |
@@ -132,8 +132,8 @@ profile is attribution, not a security boundary: all profiles of one macOS user
 can read each other. With no usable Keychain, a command fails closed with exit
 12. There is no plaintext fallback.
 
-The origin is the production Broker unless `ZEOCONNECT_URL` names another.
-Development origins also need `ZEOCONNECT_DEVELOPMENT=1`.
+The origin is the production Broker unless `OPENPASSWORD_URL` names another.
+Development origins also need `OPENPASSWORD_DEVELOPMENT=1`.
 
 ### Invoking
 

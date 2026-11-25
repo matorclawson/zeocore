@@ -1,4 +1,4 @@
-"""Revolut Business reads through ZEOconnect, read-only, never a payment.
+"""Revolut Business reads through OpenPassword, read-only, never a payment.
 
 The Broker holds the Revolut credential; this client only names the operation
 (Broker contract 1.0.0 §6). Two wire rules bind it: the query's start field is
@@ -31,7 +31,7 @@ _ACCOUNTS = TypeAdapter(tuple[Account, ...])
 
 
 class HostedRevolutBusinessClient:
-    """The same reads as ``RevolutBusinessClient``, with custody at ZEOconnect."""
+    """The same reads as ``RevolutBusinessClient``, with custody at OpenPassword."""
 
     def __init__(self, client: HostedConnectionClient, *, connection_id: str) -> None:
         self._client = client

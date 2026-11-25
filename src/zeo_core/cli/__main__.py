@@ -5,9 +5,9 @@ Commands (``zeocore help`` is the machine catalogue of all of them):
 - ``zeocore help [--json]``: every command, its arguments, stdin, the exit
   family and its result schema (``zeo_core.cli.catalogue``).
 - ``zeocore version``: the release, this command's protocol and the
-  ZEOconnect protocol it speaks.
+  OpenPassword protocol it speaks.
 - ``zeocore doctor``: is this machine ready? One local, read-only check per line
-  (Python, session store, pairing, ``ZEOCONNECT_URL``, extras); each failing
+  (Python, session store, pairing, ``OPENPASSWORD_URL``, extras); each failing
   check names the next command (``zeo_core.cli.doctor``).
 - ``zeocore schema list``: the stable schema names.
 - ``zeocore schema <name>``: that contract as JSON Schema 2020-12.
@@ -17,7 +17,7 @@ Commands (``zeocore help`` is the machine catalogue of all of them):
   echo input values.
 - ``zeocore digest``: the sha256 of stdin's RFC 8785 canonical bytes.
 - ``zeocore login | logout | whoami | connections | invoke | artifact get``:
-  the ZEOconnect Broker client (``zeo_core.cli.client``).
+  the OpenPassword Broker client (``zeo_core.cli.client``).
 - ``zeocore release sign | verify | pack | receive | send | serve | tree-digest``: the
   shared signing step
   (``zeo_core.cli.release``). It needs the ``github`` extra and loads only
@@ -110,13 +110,13 @@ def _version(args: Sequence[str], _stdin: bytes) -> Answer:
     if args:
         return _invalid("version takes no arguments")
     from zeo_core import __version__
-    from zeo_core.integrations.hosted.transport import ZEOCONNECT_PROTOCOL_VERSION
+    from zeo_core.integrations.hosted.transport import OPENPASSWORD_PROTOCOL_VERSION
 
     return OK, {
         "ok": True,
         "zeocore": __version__,
         "cli_protocol": CLI_PROTOCOL,
-        "zeoconnect_protocol": ZEOCONNECT_PROTOCOL_VERSION,
+        "openpassword_protocol": OPENPASSWORD_PROTOCOL_VERSION,
         "commands": sorted(COMMANDS),
     }
 

@@ -22,7 +22,7 @@ from tests.test_integrations.hosted.test_transport import (
     transport,
 )
 from zeo_core.integrations.hosted import (
-    ZEOCONNECT_CAPABILITIES_HEADER,
+    OPENPASSWORD_CAPABILITIES_HEADER,
     HostedClientError,
     HostedConnectionChangedError,
     HostedExpectedBinding,
@@ -69,7 +69,7 @@ def test_every_request_declares_both_capabilities() -> None:
     seen: list[str | None] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
-        seen.append(http_request.headers.get(ZEOCONNECT_CAPABILITIES_HEADER))
+        seen.append(http_request.headers.get(OPENPASSWORD_CAPABILITIES_HEADER))
         if http_request.url.path == "/v1/connections":
             return response(200, [_connection()], request=http_request)
         return response(200, CONFIRMED, request=http_request)

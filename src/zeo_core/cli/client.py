@@ -1,4 +1,4 @@
-"""The ZEOconnect Broker client as commands, for products.
+"""The OpenPassword client as commands, for products.
 
 ``zeocore login | logout | whoami | connections | invoke | artifact get``.
 These are for a product running as its own macOS service user,
@@ -64,8 +64,8 @@ from zeo_core.integrations.hosted.pairing import (
 )
 from zeo_core.integrations.hosted.profile import ServiceRequirement
 from zeo_core.integrations.hosted.transport import (
-    ZEOCONNECT_PRODUCTION_ORIGIN,
-    ZEOconnectHTTPTransport,
+    OPENPASSWORD_PRODUCTION_ORIGIN,
+    OpenPasswordHTTPTransport,
 )
 
 from .protocol import (
@@ -91,7 +91,7 @@ _APPROVAL_POLL_SECONDS: Final = 5
 # Seams a test replaces; production builds the real Keychain store and the
 # fixed-origin transport.
 def origin() -> str:
-    return os.environ.get("ZEOCONNECT_URL", ZEOCONNECT_PRODUCTION_ORIGIN)
+    return os.environ.get("OPENPASSWORD_URL", OPENPASSWORD_PRODUCTION_ORIGIN)
 
 
 def make_store(
@@ -108,22 +108,22 @@ def make_store(
             raise SecureStoreError("a session file names one grant: drop --profile")
         return FileSecureSessionStore(
             named,
-            origin=None if selected == ZEOCONNECT_PRODUCTION_ORIGIN else selected,
+            origin=None if selected == OPENPASSWORD_PRODUCTION_ORIGIN else selected,
         )
     # No session file: the Keychain, and a Keychain that can't be read is a
     # refusal, never a reason to look for a file.
     return KeychainSecureSessionStore(
         **({} if runner is None else {"runner": runner}),
         profile=profile,
-        origin=None if selected == ZEOCONNECT_PRODUCTION_ORIGIN else selected,
+        origin=None if selected == OPENPASSWORD_PRODUCTION_ORIGIN else selected,
     )
 
 
-def make_transport(store: SecureSessionStore) -> ZEOconnectHTTPTransport:
-    return ZEOconnectHTTPTransport(
+def make_transport(store: SecureSessionStore) -> OpenPasswordHTTPTransport:
+    return OpenPasswordHTTPTransport(
         session_store=store,
         base_url=origin(),
-        allow_development_origin=os.environ.get("ZEOCONNECT_DEVELOPMENT") == "1",
+        allow_development_origin=os.environ.get("OPENPASSWORD_DEVELOPMENT") == "1",
     )
 
 
@@ -149,7 +149,7 @@ def _not_paired(error: Exception) -> Answer | None:
             "ok": False,
             "outcome": "not_paired",
             "message": own_action(
-                "this device is not paired with ZEOconnect; run zeocore login"
+                "this device is not paired with OpenPassword; run zeocore login"
             ),
         }
     if isinstance(error, SecureStoreError):
@@ -165,7 +165,7 @@ def _profile(value: str | None) -> str | None:
     return value or os.environ.get(PROFILE_ENV) or None
 
 
-def _open(profile: str | None) -> tuple[SecureSessionStore, ZEOconnectHTTPTransport]:
+def _open(profile: str | None) -> tuple[SecureSessionStore, OpenPasswordHTTPTransport]:
     try:
         store = make_store(profile)
     except SecureStoreError as error:
@@ -178,7 +178,9 @@ def _open(profile: str | None) -> tuple[SecureSessionStore, ZEOconnectHTTPTransp
         transport = make_transport(store)
     except ValueError:
         # The origin itself is unusable: a configuration error, nothing sent.
-        raise ArgumentsError("ZEOCONNECT_URL is not an allowed Broker origin") from None
+        raise ArgumentsError(
+            "OPENPASSWORD_URL is not an allowed OpenPassword origin"
+        ) from None
     return store, transport
 
 
@@ -455,7 +457,7 @@ def _invoke_until_final(
     """Ask the same request again until its answer is final, or the deadline.
 
     --wait-approval (``full`` False) waits through approval only. --wait also
-    waits through an answer still in flight and through ZEOconnect being
+    waits through an answer still in flight and through OpenPassword being
     unavailable: the states that ask for the same request again. Never
     through ambiguous (13), which this command never retries. The last sleep
     is cut to the time left, so the deadline is not overshot by a poll.
@@ -548,7 +550,7 @@ def _unknown(key: str) -> dict[str, Any]:
         "ok": False,
         "outcome": "ambiguous",
         "message": own_action(
-            "ZEOconnect did not answer; ask the same request again, which "
+            "OpenPassword did not answer; ask the same request again, which "
             "replays its outcome"
         ),
         "retry": "same_request",

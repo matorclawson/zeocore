@@ -8,7 +8,7 @@ data for at most 30 calendar days unless it is refreshed. The adviser's note r14
   one ``youtube.video.get`` read (1 quota unit) once it is ``refresh_after`` old;
 - if the video is gone or the channel's access has lapsed, the record is deleted, and
   the job's events say when and why;
-- if ZEOconnect can't be reached, the refresh is deferred, but a record that reaches
+- if OpenPassword can't be reached, the refresh is deferred, but a record that reaches
   ``max_age`` is deleted anyway, so nothing outlives the limit;
 - the job's own record (what was sent, the operator's authorization, the outcome) is
   the studio's data and stays.
@@ -145,7 +145,7 @@ class RetentionSweep:
             )
             if refused or age >= self._max_age:
                 reason = (
-                    "access lapsed (ZEOconnect refused the read)"
+                    "access lapsed (OpenPassword refused the read)"
                     if refused
                     else f"not refreshed within {self._max_age.days} days ({error})"
                 )

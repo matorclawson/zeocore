@@ -19,7 +19,7 @@ from tests.test_integrations.hosted.test_broker_contract_1_2_1 import (
 )
 from tests.test_integrations.hosted.test_transport import request
 from zeo_core.integrations.hosted import (
-    ZEOCONNECT_CAPABILITIES_HEADER,
+    OPENPASSWORD_CAPABILITIES_HEADER,
     HostedClientError,
     HostedConnectionChangedError,
     HostedRequestChangedError,
@@ -49,7 +49,7 @@ def test_a_changed_connection_is_read_from_the_code_or_the_detail(
     with pytest.raises(HostedConnectionChangedError, match="repair it"):
         hosted.invoke(request(operation))
     assert len(sent) == 1
-    assert "expected-binding" in sent[0].headers[ZEOCONNECT_CAPABILITIES_HEADER]
+    assert "expected-binding" in sent[0].headers[OPENPASSWORD_CAPABILITIES_HEADER]
 
 
 @pytest.mark.parametrize(

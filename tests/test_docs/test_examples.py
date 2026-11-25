@@ -55,7 +55,7 @@ SAFE_EXAMPLES = (
         "REQUEST ONLY: no authorization minted; no provider called\n",
     ),
     ExampleCase(
-        "zeoconnect_usage.py",
+        "openpassword_usage.py",
         "FAKE: selected Drive bytes verified; no credential or network\n",
     ),
     ExampleCase(

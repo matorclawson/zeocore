@@ -2,7 +2,7 @@
 
 The GitHub App signer serves the merger and ``zeocore release``, so it lives
 with the release component and stays local (the operator's ruling, 2026-10-10:
-the key custody is separate from ZEOconnect). This module only re-exports it,
+the key custody is separate from OpenPassword). This module only re-exports it,
 so an old import path keeps working; nothing in zeocore imports it.
 """
 

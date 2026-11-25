@@ -90,7 +90,7 @@ class OpaqueConnectionHandle(BaseModel):
 
 
 class HostedResourceSummary(BaseModel):
-    """A provider resource the user explicitly selected in ZEOconnect."""
+    """A provider resource the user explicitly selected in OpenPassword."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

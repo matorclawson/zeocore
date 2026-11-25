@@ -642,13 +642,13 @@ def test_a_grant_is_bound_to_the_origin_it_was_paired_with(
         return built[-1]
 
     monkeypatch.setattr(client, "KeychainSecureSessionStore", store)
-    monkeypatch.delenv("ZEOCONNECT_URL", raising=False)
+    monkeypatch.delenv("OPENPASSWORD_URL", raising=False)
     production = client.make_store(None)
-    monkeypatch.setenv("ZEOCONNECT_URL", "http://localhost:8000")
+    monkeypatch.setenv("OPENPASSWORD_URL", "http://localhost:8000")
     development = client.make_store(None)
     assert production._service == "org.zeroemployee.zeocore.zeoconnect-session"  # type: ignore[attr-defined]
     assert development._service.startswith(production._service + ".origin.")  # type: ignore[attr-defined]
-    monkeypatch.setenv("ZEOCONNECT_URL", "http://localhost:8001")
+    monkeypatch.setenv("OPENPASSWORD_URL", "http://localhost:8001")
     assert client.make_store(None)._service != development._service  # type: ignore[attr-defined]
 
 
@@ -658,8 +658,8 @@ def test_an_unusable_origin_is_invalid_input_not_an_internal_error(
     monkeypatch.setattr(
         client, "make_store", lambda profile: InMemorySecureSessionStore()
     )
-    monkeypatch.setenv("ZEOCONNECT_URL", "http://evil.example")
-    monkeypatch.delenv("ZEOCONNECT_DEVELOPMENT", raising=False)
+    monkeypatch.setenv("OPENPASSWORD_URL", "http://evil.example")
+    monkeypatch.delenv("OPENPASSWORD_DEVELOPMENT", raising=False)
     status, answer = client.whoami([], b"")
     assert (status, answer["outcome"]) == (2, "invalid_request")
 

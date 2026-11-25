@@ -32,7 +32,7 @@ EXIT_CODES: Final = (
     (EXIT_INVALID, "invalid", "invalid input; nothing was sent or changed"),
     (EXIT_APPROVAL, "approval_required", "a person must approve; ask again later"),
     (EXIT_WAIT, "waiting", "still in flight or unavailable; ask the same again later"),
-    (EXIT_NOT_PAIRED, "not_paired", "no paired ZEOconnect session: run zeocore login"),
+    (EXIT_NOT_PAIRED, "not_paired", "no paired OpenPassword session: run zeocore login"),
     (
         EXIT_AMBIGUOUS,
         "ambiguous",
@@ -103,13 +103,13 @@ ENTRIES: Final[tuple[Entry, ...]] = (
     ),
     Entry(
         "version",
-        "the release, cli_protocol and zeoconnect_protocol",
+        "the release, cli_protocol and openpassword_protocol",
         "zeocore version",
     ),
     Entry(
         "doctor",
         "is this machine ready? one local, read-only check per line (Python, "
-        "session store, pairing, ZEOCONNECT_URL, extras); a failing check "
+        "session store, pairing, OPENPASSWORD_URL, extras); a failing check "
         "names its next command, and who must act when it isn't you; exit 0 "
         "when ready, 20 when not ready",
         "zeocore doctor [--profile P]",
@@ -137,11 +137,11 @@ ENTRIES: Final[tuple[Entry, ...]] = (
     ),
     Entry(
         "login",
-        "pair this profile with ZEOconnect; emits a pairing event, then waits",
+        "pair this profile with OpenPassword; emits a pairing event, then waits",
         "zeocore login [--profile P] [--device-name NAME]",
         arguments=(
             _PROFILE,
-            Argument("--device-name", "how ZEOconnect names this device"),
+            Argument("--device-name", "how OpenPassword names this device"),
         ),
     ),
     Entry(
@@ -164,7 +164,7 @@ ENTRIES: Final[tuple[Entry, ...]] = (
     ),
     Entry(
         "invoke",
-        "run one ZEOconnect operation; a repeat replays the stored outcome",
+        "run one OpenPassword operation; a repeat replays the stored outcome",
         "zeocore invoke <operation_id> --connection C [--occurrence N] "
         "[--wait SECONDS | --wait-approval SECONDS] [--profile P] < arguments.json",
         stdin="the operation's arguments, as a JSON object",
@@ -183,7 +183,7 @@ ENTRIES: Final[tuple[Entry, ...]] = (
             Argument(
                 "--wait",
                 "block up to SECONDS (1 to 3600) until the outcome is final: through "
-                "approval, an answer still in flight, and ZEOconnect being "
+                "approval, an answer still in flight, and OpenPassword being "
                 "unavailable; the exit is the final answer's own (never retries 13)",
             ),
             _PROFILE,

@@ -31,7 +31,7 @@ from zeo_core.integrations.google.youtube.transfer import (
     TransferState,
 )
 from zeo_core.integrations.hosted import (
-    ZEOCONNECT_PROTOCOL_HEADER,
+    OPENPASSWORD_PROTOCOL_HEADER,
     HostedClientError,
     HostedStoppedError,
     InMemorySecureSessionStore,
@@ -57,7 +57,7 @@ def wrong_version(
     return httpx.Response(
         status,
         json=payload,
-        headers={ZEOCONNECT_PROTOCOL_HEADER: "2"},
+        headers={OPENPASSWORD_PROTOCOL_HEADER: "2"},
         request=http_request,
     )
 
@@ -68,7 +68,10 @@ def doubled(
     return httpx.Response(
         status,
         json=payload,
-        headers=[(ZEOCONNECT_PROTOCOL_HEADER, "1"), (ZEOCONNECT_PROTOCOL_HEADER, "1")],
+        headers=[
+            (OPENPASSWORD_PROTOCOL_HEADER, "1"),
+            (OPENPASSWORD_PROTOCOL_HEADER, "1"),
+        ],
         request=http_request,
     )
 

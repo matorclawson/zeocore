@@ -8,7 +8,7 @@ Each run takes the job as far as it can and exits with one JSON status line:
 exit  meaning
 ====  ===================================================================
 0     done (or cancelled)
-10    waiting for the operator's approval in ZEOconnect (``approval_url``)
+10    waiting for the operator's approval in OpenPassword (``approval_url``)
 11    waiting: due later, YouTube still processing, paused, or busy
 20    held for the operator (``reason``); a ``released`` event resumes it
 2     the job is invalid or not authorized
@@ -16,7 +16,7 @@ exit  meaning
 
 The steps run in order: ``video`` (session, then transfer), ``thumbnail``,
 ``caption:<language>:<name>``, ``playlist``, ``verify``. Every provider effect goes
-through ZEOconnect (exact browser approval, then its orchestrator); this process holds
+through OpenPassword (exact browser approval, then its orchestrator); this process holds
 no provider credential. The only secret it handles is an upload session link, kept in an
 ``UploadLinkStore``.
 
@@ -87,7 +87,7 @@ from zeo_core.integrations.hosted.client import (
 if TYPE_CHECKING:
     from zeo_core.integrations.hosted.pairing import KeychainSecureSessionStore
     from zeo_core.integrations.hosted.profile import HostedConnectionSummary
-    from zeo_core.integrations.hosted.transport import ZEOconnectHTTPTransport
+    from zeo_core.integrations.hosted.transport import OpenPasswordHTTPTransport
 
 EXIT_DONE = 0
 EXIT_INVALID = 2
@@ -95,7 +95,7 @@ EXIT_APPROVAL = 10
 EXIT_WAIT = 11
 EXIT_HELD = 20
 
-#: ZEOconnect approvals expire five minutes after they are issued.
+#: OpenPassword approvals expire five minutes after they are issued.
 APPROVAL_TTL = timedelta(minutes=4, seconds=30)
 #: A scheduled publish time must leave YouTube this long to receive and process.
 PUBLISH_MARGIN = timedelta(minutes=10)
@@ -118,7 +118,7 @@ OPERATIONS = (
 
 @runtime_checkable
 class YouTubeBroker(Protocol):
-    """The ZEOconnect operations of connector revision ``google.youtube@1``."""
+    """The OpenPassword operations of connector revision ``google.youtube@1``."""
 
     def invoke(
         self, operation_id: str, arguments: dict[str, Any], idempotency_key: str
@@ -126,7 +126,7 @@ class YouTubeBroker(Protocol):
 
 
 class HostedYouTubeBroker:
-    """``YouTubeBroker`` over the paired device's ZEOconnect client."""
+    """``YouTubeBroker`` over the paired device's OpenPassword client."""
 
     def __init__(self, client: HostedConnectionClient, connection_id: str) -> None:
         self._client = client
@@ -330,7 +330,7 @@ class PublishExecutor:
                 self._result(
                     EXIT_WAIT,
                     "waiting",
-                    reason="zeoconnect_unavailable",
+                    reason="openpassword_unavailable",
                     detail=str(error),
                 )
             ) from None
@@ -396,7 +396,7 @@ class PublishExecutor:
                 self._sleep(self._approval_poll)
                 continue
             if status is HostedOperationStatus.REFUSED:
-                raise self._hold("refused_in_zeoconnect", f"{step}: {operation}")
+                raise self._hold("refused_in_openpassword", f"{step}: {operation}")
             if status is HostedOperationStatus.AMBIGUOUS:
                 # The broker may or may not have done it; the step's own
                 # reconciliation decides on the next run.
@@ -864,20 +864,20 @@ def _link_store(choice: str, job_dir: Path | None) -> UploadLinkStore:
     return KeychainUploadLinkStore()
 
 
-def _transport() -> tuple[ZEOconnectHTTPTransport, KeychainSecureSessionStore]:
+def _transport() -> tuple[OpenPasswordHTTPTransport, KeychainSecureSessionStore]:
     from zeo_core.integrations.hosted.pairing import KeychainSecureSessionStore
     from zeo_core.integrations.hosted.transport import (
-        ZEOCONNECT_PRODUCTION_ORIGIN,
-        ZEOconnectHTTPTransport,
+        OPENPASSWORD_PRODUCTION_ORIGIN,
+        OpenPasswordHTTPTransport,
     )
 
-    origin = os.environ.get("ZEOCONNECT_URL", ZEOCONNECT_PRODUCTION_ORIGIN)
+    origin = os.environ.get("OPENPASSWORD_URL", OPENPASSWORD_PRODUCTION_ORIGIN)
     store = KeychainSecureSessionStore()
     return (
-        ZEOconnectHTTPTransport(
+        OpenPasswordHTTPTransport(
             session_store=store,
             base_url=origin,
-            allow_development_origin=os.environ.get("ZEOCONNECT_DEVELOPMENT") == "1",
+            allow_development_origin=os.environ.get("OPENPASSWORD_DEVELOPMENT") == "1",
         ),
         store,
     )
@@ -1068,7 +1068,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     retain.add_argument("publish_root")
     retain.set_defaults(handler=_retain)
-    pair = commands.add_parser("pair", help="pair this device with ZEOconnect")
+    pair = commands.add_parser("pair", help="pair this device with OpenPassword")
     pair.add_argument("--device-name", default="ZEO Broadcasting Studio")
     pair.set_defaults(handler=_pair)
     listing = commands.add_parser("connections", help="list YouTube connections")

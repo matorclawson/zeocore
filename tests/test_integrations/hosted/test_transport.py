@@ -11,8 +11,8 @@ import pytest
 from pydantic import SecretStr
 
 from zeo_core.integrations.hosted import (
-    ZEOCONNECT_PROTOCOL_HEADER,
-    ZEOCONNECT_PROTOCOL_VERSION,
+    OPENPASSWORD_PROTOCOL_HEADER,
+    OPENPASSWORD_PROTOCOL_VERSION,
     DeviceSession,
     HostedClientError,
     HostedConnectionStatus,
@@ -21,7 +21,7 @@ from zeo_core.integrations.hosted import (
     HostedUnreachableError,
     InMemorySecureSessionStore,
     PairingPendingError,
-    ZEOconnectHTTPTransport,
+    OpenPasswordHTTPTransport,
 )
 
 PRODUCTION = "https://connect.zeroemployee.org"
@@ -45,7 +45,7 @@ def response(
     request: httpx.Request,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    merged = {ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION}
+    merged = {OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION}
     merged.update(headers or {})
     if payload is None:
         return httpx.Response(status, headers=merged, request=request)
@@ -55,13 +55,13 @@ def response(
 def transport(
     handler: httpx.MockTransport,
     store: InMemorySecureSessionStore | None = None,
-) -> tuple[ZEOconnectHTTPTransport, InMemorySecureSessionStore]:
+) -> tuple[OpenPasswordHTTPTransport, InMemorySecureSessionStore]:
     sessions = store or InMemorySecureSessionStore()
     client = httpx.Client(
         base_url=PRODUCTION, transport=handler, follow_redirects=False
     )
     return (
-        ZEOconnectHTTPTransport(
+        OpenPasswordHTTPTransport(
             session_store=sessions,
             http_client=client,
             clock=lambda: NOW,
@@ -80,7 +80,7 @@ def request(operation: str = "google.drive.file.download") -> HostedOperationReq
 
 
 def test_origin_is_fixed_and_supabase_is_not_a_client_configuration() -> None:
-    parameters = inspect.signature(ZEOconnectHTTPTransport).parameters
+    parameters = inspect.signature(OpenPasswordHTTPTransport).parameters
     assert not {
         "supabase_url",
         "supabase_key",
@@ -96,8 +96,8 @@ def test_origin_is_fixed_and_supabase_is_not_a_client_configuration() -> None:
         "https://connect.zeroemployee.org?token=value",
     ):
         with pytest.raises(ValueError, match="origin|credentials|path"):
-            ZEOconnectHTTPTransport(session_store=store, base_url=rejected)
-    local = ZEOconnectHTTPTransport(
+            OpenPasswordHTTPTransport(session_store=store, base_url=rejected)
+    local = OpenPasswordHTTPTransport(
         session_store=store,
         base_url="http://127.0.0.1:8080",
         allow_development_origin=True,
@@ -111,8 +111,8 @@ def test_pairing_uses_existing_routes_and_requires_protocol_version() -> None:
     def handler(http_request: httpx.Request) -> httpx.Response:
         seen.append((http_request.method, http_request.url.path))
         assert (
-            http_request.headers[ZEOCONNECT_PROTOCOL_HEADER]
-            == ZEOCONNECT_PROTOCOL_VERSION
+            http_request.headers[OPENPASSWORD_PROTOCOL_HEADER]
+            == OPENPASSWORD_PROTOCOL_VERSION
         )
         if http_request.url.path == "/v1/device/authorizations":
             return response(
@@ -271,15 +271,15 @@ def test_redirect_version_body_and_secret_failures_are_sanitized() -> None:
             302,
             headers={"Location": "https://attacker.example"},
         ),
-        httpx.Response(200, headers={ZEOCONNECT_PROTOCOL_HEADER: "2"}, json={}),
+        httpx.Response(200, headers={OPENPASSWORD_PROTOCOL_HEADER: "2"}, json={}),
         httpx.Response(
             200,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             content=b"x" * (1024 * 1024 + 1),
         ),
         httpx.Response(
             200,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             json={
                 "status": "confirmed",
                 "execution_id": "execution-read",
@@ -314,7 +314,7 @@ def test_artifact_fetch_and_device_revoke_use_bounded_versioned_routes() -> None
             return httpx.Response(
                 200,
                 content=b"bounded artifact",
-                headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+                headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
                 request=http_request,
             )
         return response(204, request=http_request)
@@ -338,7 +338,7 @@ def test_artifact_and_request_limits_fail_closed() -> None:
         return httpx.Response(
             200,
             content=b"too large",
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             request=http_request,
         )
 

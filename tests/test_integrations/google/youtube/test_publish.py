@@ -420,7 +420,7 @@ def test_status_cli_prints_the_fold(
 
 
 class _FakeTransport:
-    """Stands in for ZEOconnectHTTPTransport in the CLI: pairing, listing, invoke."""
+    """Stands in for OpenPasswordHTTPTransport in the CLI: pairing, listing, invoke."""
 
     def __init__(self, broker: FakeBroker) -> None:
         self.broker = broker

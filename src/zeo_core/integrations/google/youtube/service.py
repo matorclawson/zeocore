@@ -1,6 +1,6 @@
 """YouTube Data API v3: the provider side of publishing a finished video.
 
-``GoogleYouTubeService`` runs inside a custody boundary (ZEOconnect) that holds the
+``GoogleYouTubeService`` runs inside a custody boundary (OpenPassword) that holds the
 channel's OAuth token. It never sends a video's bytes. For each upload it opens a
 resumable session and returns the session link; the device that has the file sends the
 bytes to that link (``transfer.py``). A multi-GB 4K upload therefore never passes

@@ -29,7 +29,7 @@ MAX_TRANSACTION_COUNT = 1000
 MAX_EXPENSE_COUNT = 500
 MAX_LABEL_LIMIT = 500
 # A receipt is a file, bounded while it is read. Equal to the hosted artifact
-# limit, so a receipt that fits here also fits through ZEOconnect.
+# limit, so a receipt that fits here also fits through OpenPassword.
 MAX_RECEIPT_BYTES = 10 * 1024 * 1024
 # Below the 1 MiB hosted JSON limit, leaving room for the response envelope.
 MAX_RESULT_BYTES = 768 * 1024
@@ -141,7 +141,7 @@ class Transaction(_Normalized):
 class TransactionQuery(BaseModel):
     """One bounded page. ``to`` is the cursor returned by the previous page.
 
-    On the wire (ZEOconnect, contract 1.0.0 §6) the start field is ``from``:
+    On the wire (OpenPassword, contract 1.0.0 §6) the start field is ``from``:
     dump with ``by_alias=True``. Python callers keep writing ``from_``.
     """
 

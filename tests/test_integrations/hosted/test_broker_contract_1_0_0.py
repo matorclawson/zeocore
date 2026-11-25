@@ -23,9 +23,9 @@ from tests.test_integrations.hosted.test_transport import (
 )
 from zeo_core.contracts.connections import NormalizedErrorCode
 from zeo_core.integrations.hosted import (
-    ZEOCONNECT_CAPABILITIES_HEADER,
-    ZEOCONNECT_PRODUCTION_ORIGIN,
-    ZEOCONNECT_PROTOCOL_HEADER,
+    OPENPASSWORD_CAPABILITIES_HEADER,
+    OPENPASSWORD_PRODUCTION_ORIGIN,
+    OPENPASSWORD_PROTOCOL_HEADER,
     HostedClientError,
     HostedOperationResponse,
     HostedOperationStatus,
@@ -34,7 +34,7 @@ from zeo_core.integrations.hosted import (
     HostedUnreachableError,
     HostedUpgradeRequiredError,
     InMemorySecureSessionStore,
-    ZEOconnectHTTPTransport,
+    OpenPasswordHTTPTransport,
 )
 from zeo_core.integrations.hosted.client import is_outage, stop_of
 from zeo_core.integrations.hosted.pairing import DeviceSession
@@ -59,9 +59,9 @@ def _invoke_path(operation: str) -> str:
 
 
 def test_the_default_origin_is_the_tailnet_broker() -> None:
-    assert ZEOCONNECT_PRODUCTION_ORIGIN == "https://broker.connect.zeo.ac"
+    assert OPENPASSWORD_PRODUCTION_ORIGIN == "https://broker.connect.zeo.ac"
     store = InMemorySecureSessionStore()
-    ZEOconnectHTTPTransport(session_store=store).close()
+    OpenPasswordHTTPTransport(session_store=store).close()
     for retired in (
         "https://connect.zeroemployee.org",
         # WEB serves browsers; a device client never calls it.
@@ -70,7 +70,7 @@ def test_the_default_origin_is_the_tailnet_broker() -> None:
         "https://user:pw@broker.connect.zeo.ac",
     ):
         with pytest.raises(ValueError):
-            ZEOconnectHTTPTransport(session_store=store, base_url=retired)
+            OpenPasswordHTTPTransport(session_store=store, base_url=retired)
 
 
 def test_off_network_wording_names_the_broker_and_refuses_a_local_fallback() -> None:
@@ -95,7 +95,7 @@ def test_a_development_origin_keeps_the_plain_unavailable_message() -> None:
 
     store = InMemorySecureSessionStore()
     store.save(session(NOW))
-    hosted = ZEOconnectHTTPTransport(
+    hosted = OpenPasswordHTTPTransport(
         session_store=store,
         base_url="http://127.0.0.1:8080",
         allow_development_origin=True,
@@ -117,7 +117,7 @@ def test_every_request_declares_the_stopped_code_capability() -> None:
     seen: list[str | None] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
-        seen.append(http_request.headers.get(ZEOCONNECT_CAPABILITIES_HEADER))
+        seen.append(http_request.headers.get(OPENPASSWORD_CAPABILITIES_HEADER))
         return response(200, CONFIRMED, request=http_request)
 
     hosted, store = transport(httpx.MockTransport(handler))
@@ -447,7 +447,7 @@ def test_a_426_says_to_upgrade() -> None:
             {
                 "code": "protocol_incompatible",
                 "reason": "version_unsupported",
-                "required": f"{ZEOCONNECT_PROTOCOL_HEADER}: 1",
+                "required": f"{OPENPASSWORD_PROTOCOL_HEADER}: 1",
             },
             request=http_request,
         )

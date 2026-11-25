@@ -49,8 +49,8 @@ def machine(monkeypatch: pytest.MonkeyPatch) -> InMemorySecureSessionStore:
     for name in (
         client.PROFILE_ENV,
         SESSION_FILE_ENV,
-        "ZEOCONNECT_URL",
-        "ZEOCONNECT_DEVELOPMENT",
+        "OPENPASSWORD_URL",
+        "OPENPASSWORD_DEVELOPMENT",
     ):
         monkeypatch.delenv(name, raising=False)
     return store
@@ -154,7 +154,7 @@ def test_a_bad_origin_fails_and_names_the_two_ways_out(
     assert (status, answer["failing"]) == (20, ["zeoconnect_url", "pairing"])
     check = _by_name(answer)["zeoconnect_url"]
     assert check["origin"] == "custom"
-    assert "ZEOCONNECT_DEVELOPMENT=1" in check["next"]
+    assert "OPENPASSWORD_DEVELOPMENT=1" in check["next"]
     assert "evil.example" not in str(answer)
 
 
@@ -254,7 +254,7 @@ def test_no_token_or_environment_value_is_ever_printed(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("ZEOCONNECT_URL", "https://broker.example/secret-path")
+    monkeypatch.setenv("OPENPASSWORD_URL", "https://broker.example/secret-path")
     _, answer = _doctor(capsys=capsys)
     text = str(answer)
     for secret in (CANARY_ACCESS, CANARY_REFRESH, "secret-path"):
@@ -303,7 +303,7 @@ def test_a_bad_origin_checks_first_and_pairing_names_the_url_not_a_person(
     assert [line["check"] for line in seen][:2] == ["python", "zeoconnect_url"]
     pairing = _by_name(answer)["pairing"]
     assert "not checked" in pairing["message"]
-    assert "ZEOCONNECT_URL" in pairing["next"]
+    assert "OPENPASSWORD_URL" in pairing["next"]
     # Login would fail on the same origin, so no person is named yet.
     assert "who" not in pairing
     assert capsys.readouterr().out == ""
@@ -372,7 +372,7 @@ def test_a_store_that_raises_unexpectedly_is_a_fixed_failure_not_an_internal_err
 @pytest.mark.parametrize(
     ("reason", "step"),
     [
-        ("the session file was paired with another Broker", "ZEOCONNECT_URL"),
+        ("the session file was paired with another Broker", "OPENPASSWORD_URL"),
         ("the session file is invalid", "delete"),
         ("the session file must allow no group or other access", "chmod 600"),
         ("the session file's directory is missing", "mode 0700"),
@@ -434,7 +434,7 @@ def test_the_real_store_and_dispatcher_echo_no_path_or_profile_sentinel(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    for name in (client.PROFILE_ENV, "ZEOCONNECT_URL", "ZEOCONNECT_DEVELOPMENT"):
+    for name in (client.PROFILE_ENV, "OPENPASSWORD_URL", "OPENPASSWORD_DEVELOPMENT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(SESSION_FILE_ENV, str(tmp_path / "path-sentinel" / "s.json"))
     status, answer = run(["doctor"], lambda: b"")
@@ -468,7 +468,7 @@ def test_a_bad_profile_is_refused_before_any_check_prints(
 def test_a_profile_with_a_session_file_is_refused_before_any_check_prints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for name in (client.PROFILE_ENV, "ZEOCONNECT_URL", "ZEOCONNECT_DEVELOPMENT"):
+    for name in (client.PROFILE_ENV, "OPENPASSWORD_URL", "OPENPASSWORD_DEVELOPMENT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(SESSION_FILE_ENV, str(tmp_path / "s.json"))
     seen: list[dict[str, Any]] = []

@@ -166,7 +166,7 @@ def test_keychain_custody_is_separate_for_modes_and_roots(
         (tmp_path / "other", "test"),
     )
     for root, mode in cases:
-        env = IntegrationEnvironment(mode, root, ("zeoconnect",))
+        env = IntegrationEnvironment(mode, root, ("openpassword",))
         activate(monkeypatch, env)
         runner = MagicMock()
         runner.run.return_value.returncode = 44

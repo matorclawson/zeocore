@@ -23,7 +23,7 @@ from zeo_core.integrations.hosted import (
     HostedConnectionChangedError,
     HostedOperationResponse,
     HostedRequestChangedError,
-    ZEOconnectHTTPTransport,
+    OpenPasswordHTTPTransport,
     binding_mismatch_of,
     request_changed_of,
 )
@@ -46,7 +46,7 @@ def _failed_safe(code: str, message: str) -> HostedOperationResponse:
 
 def _answer(
     status: int, body: object
-) -> tuple[list[httpx.Request], ZEOconnectHTTPTransport]:
+) -> tuple[list[httpx.Request], OpenPasswordHTTPTransport]:
     sent: list[httpx.Request] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:

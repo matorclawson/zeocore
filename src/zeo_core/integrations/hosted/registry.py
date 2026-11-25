@@ -17,7 +17,7 @@ from zeo_core.integrations.hosted.services import (
     HostedGoogleDriveService,
     HostedServiceBinding,
 )
-from zeo_core.integrations.hosted.transport import ZEOCONNECT_PROTOCOL_VERSION
+from zeo_core.integrations.hosted.transport import OPENPASSWORD_PROTOCOL_VERSION
 
 
 class HostedServiceFactory(Protocol):
@@ -34,14 +34,14 @@ class HostedServiceRegistration:
     operations: frozenset[str]
     factory: HostedServiceFactory
     resource_bound_operations: frozenset[str] = frozenset()
-    protocol_version: str = ZEOCONNECT_PROTOCOL_VERSION
+    protocol_version: str = OPENPASSWORD_PROTOCOL_VERSION
 
     def __post_init__(self) -> None:
         # Reuse the one reviewed identity rule instead of restating it here.
         ServiceRequirement(service=self.service, operations=tuple(self.operations))
         if not self.resource_bound_operations <= self.operations:
             raise ValueError("resource-bound operations must be registered operations")
-        if self.protocol_version != ZEOCONNECT_PROTOCOL_VERSION:
+        if self.protocol_version != OPENPASSWORD_PROTOCOL_VERSION:
             raise ValueError("registration targets an unsupported member protocol")
 
 

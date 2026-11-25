@@ -1,4 +1,4 @@
-"""Explicit device pairing and secure local custody for ZEOconnect sessions."""
+"""Explicit device pairing and secure local custody for OpenPassword sessions."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from zeo_core.integrations.hosted.profile import (
 )
 
 _KEYCHAIN_NOT_FOUND = frozenset({36, 44})
-_KEYCHAIN_SERVICE = "org.zeroemployee.zeocore.zeoconnect-session"
-_KEYCHAIN_ACCOUNT = "zeoconnect-device-session-v1"
+_KEYCHAIN_SERVICE = "org.zeroemployee.zeocore.openpassword-session"
+_KEYCHAIN_ACCOUNT = "openpassword-device-session-v1"
 _PROFILE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
@@ -54,7 +54,7 @@ class PairingChallenge(BaseModel):
 
 
 class DeviceSession(BaseModel):
-    """Reusable ZEOconnect authority; token values never serialize or repr."""
+    """Reusable OpenPassword authority; token values never serialize or repr."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

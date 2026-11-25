@@ -28,9 +28,9 @@ from zeo_core.integrations.hosted.pairing import (
     InMemorySecureSessionStore,
 )
 from zeo_core.integrations.hosted.transport import (
-    ZEOCONNECT_PROTOCOL_HEADER,
-    ZEOCONNECT_PROTOCOL_VERSION,
-    ZEOconnectHTTPTransport,
+    OPENPASSWORD_PROTOCOL_HEADER,
+    OPENPASSWORD_PROTOCOL_VERSION,
+    OpenPasswordHTTPTransport,
 )
 
 LINK = "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=u1"
@@ -157,7 +157,7 @@ def test_a_stopped_relay_is_one_request_and_a_held_transfer(tmp_path: Path) -> N
         seen.append(request)
         return httpx.Response(
             403,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             json={"code": "stopped", "message": "stopped:dispatch:global"},
         )
 
@@ -182,7 +182,7 @@ def test_a_stopped_relay_is_one_request_and_a_held_transfer(tmp_path: Path) -> N
     assert sleeps == []
 
 
-def _device(handler: httpx.MockTransport) -> ZEOconnectHTTPTransport:
+def _device(handler: httpx.MockTransport) -> OpenPasswordHTTPTransport:
     store = InMemorySecureSessionStore()
     store.save(
         DeviceSession(
@@ -198,7 +198,7 @@ def _device(handler: httpx.MockTransport) -> ZEOconnectHTTPTransport:
         transport=handler,
         follow_redirects=False,
     )
-    return ZEOconnectHTTPTransport(
+    return OpenPasswordHTTPTransport(
         session_store=store, http_client=client, clock=lambda: NOW
     )
 
@@ -210,7 +210,7 @@ def test_transport_posts_the_chunk_with_its_binding() -> None:
         seen.append(request)
         return httpx.Response(
             200,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             json={"status": 308, "range": "bytes=0-3", "resource": None, "reason": ""},
         )
 
@@ -239,7 +239,7 @@ def test_transport_refusals_and_limits() -> None:
     def refuse(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             403,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             json={},
         )
 
@@ -265,7 +265,7 @@ def test_transport_refusals_and_limits() -> None:
     def bad_shape(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             json=[1],
         )
 
@@ -282,7 +282,7 @@ def test_transport_refusals_and_limits() -> None:
     def unavailable(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             503,
-            headers={ZEOCONNECT_PROTOCOL_HEADER: ZEOCONNECT_PROTOCOL_VERSION},
+            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
             json={"detail": "provider is unavailable"},
         )
 

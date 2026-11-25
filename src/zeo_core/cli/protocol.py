@@ -53,7 +53,7 @@ ACTION_VERBS: Final = frozenset(
 #: The action appended when a message names a failure and no next step. Keyed
 #: by outcome first, then by exit status.
 _NEXT_BY_OUTCOME: Final = {
-    "stopped": "ask the owner to lift the stop in ZEOconnect, then ask the same "
+    "stopped": "ask the owner to lift the stop in OpenPassword, then ask the same "
     "request again",
     "upgrade_required": "upgrade zeocore with 'uv tool upgrade zeocore', then ask "
     "the same request again",

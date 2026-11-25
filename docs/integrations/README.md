@@ -26,7 +26,7 @@ ZeoCore 0.11.0 or newer. Earlier wheels do not include this complete surface.
 | `ffmpeg` | [FFmpeg](local-tools.md#ffmpeg) | Local synthetic media and separate output directory |
 | `jupytext` | [Jupytext](local-tools.md#jupytext) | Local sample notebooks and separate output directory |
 | `revolut.business` | [Revolut Business](revolut-business.md) | Separate Revolut sandbox account and its own private files |
-| `zeoconnect` | [Hosted connection and pairing](zeoconnect.md) | Fake service or separately paired test identity/resources |
+| `openpassword` | [Hosted connection and pairing](openpassword.md) | Fake service or separately paired test identity/resources |
 | `gemini.images` | [Gemini keys and host custody](gemini-images.md) | Offline request/provider fixtures or separate Google project |
 | `notebook` | [Notebook execution](notebook-execution.md) | Local synthetic notebook; no account or key |
 

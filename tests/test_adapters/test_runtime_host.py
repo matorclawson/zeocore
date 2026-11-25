@@ -617,11 +617,11 @@ def test_cli_refuses_scope_with_valid_private_context(tmp_path: Path) -> None:
 
 def test_managed_mode_blocks_member_fallback_before_transport() -> None:
     from zeo_core.integrations.hosted.client import HostedClientError
-    from zeo_core.integrations.hosted.transport import ZEOconnectHTTPTransport
+    from zeo_core.integrations.hosted.transport import OpenPasswordHTTPTransport
 
     managed_execution.enter_managed_execution()
     # Central guard must run before touching a session, credentials or HTTP.
-    transport = object.__new__(ZEOconnectHTTPTransport)
+    transport = object.__new__(OpenPasswordHTTPTransport)
     with pytest.raises(HostedClientError, match="fallback"):
         transport._request_json("GET", "/v1/connections", authenticated=True)
 

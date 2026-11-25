@@ -1,4 +1,4 @@
-"""Hosted ZEOconnect profile without provider credentials in caller code."""
+"""Hosted OpenPassword profile without provider credentials in caller code."""
 
 from zeo_core.integrations.hosted.client import (
     HostedArtifactDescriptor,
@@ -8,10 +8,12 @@ from zeo_core.integrations.hosted.client import (
     HostedConnectionClient,
     HostedExpectedBinding,
     HostedFenceUnsupportedError,
+    HostedHostProofError,
     HostedOperationRequest,
     HostedOperationResponse,
     HostedOperationStatus,
     HostedRequestChangedError,
+    HostedResponseUnreadableError,
     HostedSessionError,
     HostedStoppedError,
     HostedUnavailableError,
@@ -76,19 +78,23 @@ from zeo_core.integrations.hosted.services import (
     build_services,
 )
 from zeo_core.integrations.hosted.transport import (
-    ZEOCONNECT_CAPABILITIES_HEADER,
-    ZEOCONNECT_PRODUCTION_ORIGIN,
-    ZEOCONNECT_PROTOCOL_HEADER,
-    ZEOCONNECT_PROTOCOL_VERSION,
-    ZEOconnectHTTPTransport,
+    OPENPASSWORD_CAPABILITIES_HEADER,
+    OPENPASSWORD_HOST_HEADER,
+    OPENPASSWORD_HOST_SOCKET_ENV,
+    OPENPASSWORD_PRODUCTION_ORIGIN,
+    OPENPASSWORD_PROTOCOL_HEADER,
+    OPENPASSWORD_PROTOCOL_VERSION,
+    OpenPasswordHTTPTransport,
 )
 
 __all__ = [
     "REVIEWED_HOSTED_SERVICES",
-    "ZEOCONNECT_CAPABILITIES_HEADER",
-    "ZEOCONNECT_PRODUCTION_ORIGIN",
-    "ZEOCONNECT_PROTOCOL_HEADER",
-    "ZEOCONNECT_PROTOCOL_VERSION",
+    "OPENPASSWORD_CAPABILITIES_HEADER",
+    "OPENPASSWORD_HOST_HEADER",
+    "OPENPASSWORD_HOST_SOCKET_ENV",
+    "OPENPASSWORD_PRODUCTION_ORIGIN",
+    "OPENPASSWORD_PROTOCOL_HEADER",
+    "OPENPASSWORD_PROTOCOL_VERSION",
     "ConnectionRequired",
     "ConnectionSelectionRequired",
     "ConnectionServices",
@@ -120,7 +126,9 @@ __all__ = [
     "HostedServiceFactory",
     "HostedServiceRegistration",
     "HostedServiceRegistry",
+    "HostedHostProofError",
     "HostedRequestChangedError",
+    "HostedResponseUnreadableError",
     "HostedStoppedError",
     "HostedUnavailableError",
     "HostedUnreachableError",
@@ -145,7 +153,7 @@ __all__ = [
     "ServiceResolver",
     "Unavailable",
     "UnavailableCode",
-    "ZEOconnectHTTPTransport",
+    "OpenPasswordHTTPTransport",
     "binding_mismatch_of",
     "build_hosted_runtime",
     "build_services",

@@ -1,10 +1,10 @@
 """GitHub App installation tokens, for a principal that holds its own App key.
 
 For the merger (the operator's ruling, 2026-10-10: the merger is a zeocore
-app whose key custody is separate from ZEOconnect) and any other isolated
+app whose key custody is separate from OpenPassword) and any other isolated
 principal. The App's private key is read only through an ``AppKeySource``
 the host supplies, for example the merger OS user's own Keychain item. It
-is never read from the environment, a file in a repository or ZEOconnect.
+is never read from the environment, a file in a repository or OpenPassword.
 
 Each token is scoped to exactly one repository and exactly the permissions
 asked for; GitHub's answer is checked to be no broader. The request is sent

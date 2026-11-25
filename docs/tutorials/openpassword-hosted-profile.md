@@ -1,7 +1,7 @@
 # ZEOconnect managed profile
 
 For credential creation, test accounts, production accounts and environment-isolated
-execution, follow the [account setup guide](../integrations/zeoconnect.md) first.
+execution, follow the [account setup guide](../integrations/openpassword.md) first.
 The direct-constructor examples below also work outside the managed launcher;
 use the launcher when you need its separation guarantees.
 
@@ -109,12 +109,12 @@ plaintext file or `.env`.
 from zeo_core.integrations.hosted import (
     ConnectionRequired,
     KeychainSecureSessionStore,
-    ZEOconnectHTTPTransport,
+    OpenPasswordHTTPTransport,
     build_hosted_runtime,
 )
 
 sessions = KeychainSecureSessionStore()
-transport = ZEOconnectHTTPTransport(session_store=sessions)
+transport = OpenPasswordHTTPTransport(session_store=sessions)
 runtime = build_hosted_runtime(transport=transport, session_store=sessions)
 
 resolved = runtime.services.resolve(drive_read)  # local; zero network

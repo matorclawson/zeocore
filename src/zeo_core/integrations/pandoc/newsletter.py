@@ -4,7 +4,7 @@ Newsletter conversion, stage 2 of the newsletter pipeline (ZEOCORE-SOW-33).
 Three functions, all taking text and returning typed data, with no network, no
 credential and no file read:
 
-* ``decode_raw_message`` (``_mime``): raw RFC 822 bytes, as ZEOconnect's fetch hands
+* ``decode_raw_message`` (``_mime``): raw RFC 822 bytes, as OpenPassword's fetch hands
   them over, to a ``DecodedMessage``: the HTML and plain-text bodies, a few headers
   and Gmail's verdict on the sender. Standard-library ``email`` only.
 * ``convert_newsletter``: one message's HTML to clean Markdown through pandoc,

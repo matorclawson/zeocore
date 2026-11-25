@@ -48,7 +48,7 @@ def from_whatsapp_address(address: str) -> str:
 
 
 class TwilioCredentials(_Model):
-    """Delivered by ZEOconnect custody; never read from a .env by this module.
+    """Delivered by OpenPassword custody; never read from a .env by this module.
 
     Sending needs `auth_token` OR the API key pair (`api_key_sid` +
     `api_key_secret`); an API key is preferred when both are present. Webhook

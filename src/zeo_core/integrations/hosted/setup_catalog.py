@@ -189,7 +189,7 @@ def _manifest(
         guide=CATALOG[integration].guide,
         source_revision=_SOURCE,
         reviewed_on=_REVIEWED,
-        owner="ZEOconnect" if onboarding else "Zeocore",
+        owner="OpenPassword" if onboarding else "Zeocore",
         surface=surface,
     )
 
@@ -419,7 +419,7 @@ SETUP_CATALOGUE: tuple[SetupManifest, ...] = (
         surface="local",
     ),
     _manifest(
-        "zeoconnect",
+        "openpassword",
         "Zeo sign-in",
         purpose="Sign in and pair this Mac with your organization.",
         access="Human identity and installation pairing; business consent is separate.",

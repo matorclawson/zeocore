@@ -10,7 +10,7 @@ re-reads the register and the approval just before the call, journals its
 intent durably, and merges with ``sha`` set to the approved head. It never
 writes the register, never retries with another head, never makes a second
 merge call for one receipt, and never guesses: anything it can't establish
-refuses or holds the merge. Its key custody is its own, never ZEOconnect's.
+refuses or holds the merge. Its key custody is its own, never OpenPassword's.
 """
 
 from .decision import (

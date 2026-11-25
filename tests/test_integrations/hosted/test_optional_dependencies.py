@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def test_fake_example_without_local_provider_sdks(tmp_path: Path) -> None:
-    example = Path(__file__).resolve().parents[3] / "examples/zeoconnect_usage.py"
+    example = Path(__file__).resolve().parents[3] / "examples/openpassword_usage.py"
     script = """
 import importlib.abc
 import runpy

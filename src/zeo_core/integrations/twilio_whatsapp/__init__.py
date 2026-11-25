@@ -1,9 +1,9 @@
 """Twilio WhatsApp channel: signed inbound webhook, outbound send, test double.
 
-Flow: Twilio POSTs a webhook to the public URL ZEOconnect routes; the host calls
+Flow: Twilio POSTs a webhook to the public URL OpenPassword routes; the host calls
 `parse_inbound` (signature checked) to get a `ChannelInbound`; the bot decides;
 the host calls `TwilioWhatsAppClient.send` for the reply and keeps the
-`ChannelReceipt`. Credentials arrive as `TwilioCredentials` from ZEOconnect
+`ChannelReceipt`. Credentials arrive as `TwilioCredentials` from OpenPassword
 custody; this package reads no environment variable and no .env.
 """
 

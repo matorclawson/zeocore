@@ -1,6 +1,6 @@
 """YouTube publishing: provider client, credential-free transfer, publish executor.
 
-- ``service``: the provider client a custody boundary (ZEOconnect) runs with the
+- ``service``: the provider client a custody boundary (OpenPassword) runs with the
   channel's token. It opens upload sessions and never sends a video's bytes.
 - ``transfer``: the device sends the bytes to a session link, resuming at the exact
   byte after any interruption. No credential.

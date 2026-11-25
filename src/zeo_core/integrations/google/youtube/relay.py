@@ -2,9 +2,9 @@
 
 Google's resumable-upload guide shows ``Authorization`` on each chunk ``PUT``. If
 YouTube refuses an upload link on its own (401/403), the executor switches that
-step to ``RelayByteHttp``. Each chunk then goes to ZEOconnect, which checks the seal
+step to ``RelayByteHttp``. Each chunk then goes to OpenPassword, which checks the seal
 it issued with the session, adds the channel's token inside custody, and forwards
-the chunk to YouTube. The device still never holds the token, and ZEOconnect still
+the chunk to YouTube. The device still never holds the token, and OpenPassword still
 stores no link.
 
 ``RelayByteHttp`` is a ``ByteHttp``, so ``ResumableTransfer`` is unchanged: the
@@ -56,7 +56,7 @@ class _RelayResponse:
 
 
 class RelayByteHttp:
-    """Send upload chunks through ZEOconnect instead of straight to YouTube."""
+    """Send upload chunks through OpenPassword instead of straight to YouTube."""
 
     def __init__(
         self,
@@ -96,7 +96,7 @@ class RelayByteHttp:
                 # A stop is deliberate: one request, never retried.
                 return _RelayResponse(403, text=_reason("relay_stopped"))
             if "refused" in message:
-                # ZEOconnect refused the relay itself (seal, link, connection or
+                # OpenPassword refused the relay itself (seal, link, connection or
                 # a stop control): terminal, never retried.
                 return _RelayResponse(403, text=_reason("relay_refused"))
             # An incompatible protocol, an invalid answer, an expired session:

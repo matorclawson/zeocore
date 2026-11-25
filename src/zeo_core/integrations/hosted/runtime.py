@@ -34,7 +34,7 @@ class HostedRuntime:
 def build_hosted_runtime(
     *, transport: ManagedHostedTransport, session_store: SecureSessionStore
 ) -> HostedRuntime:
-    """Compose a hosted runtime without contacting ZEOconnect."""
+    """Compose a hosted runtime without contacting OpenPassword."""
 
     resolver = ServiceResolver(
         profile=ExecutionProfile.HOSTED,
