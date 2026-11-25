@@ -2,14 +2,16 @@
 
 Google's resumable-upload guide shows ``Authorization`` on each chunk ``PUT``. If
 YouTube refuses an upload link on its own (401/403), the executor switches that
-step to ``RelayByteHttp``. Each chunk then goes to OpenPassword, which checks the seal
-it issued with the session, adds the channel's token inside custody, and forwards
-the chunk to YouTube. The device still never holds the token, and OpenPassword still
-stores no link.
+step to ``RelayByteHttp``.
+
+OpenPassword offers no upload relay, so ``OpenPasswordHTTPTransport`` refuses
+every relayed chunk without sending anything, and the transfer stops with
+``relay_failed``. A device that must upload to a link YouTube will not accept
+without a token cannot finish it through this package.
 
 ``RelayByteHttp`` is a ``ByteHttp``, so ``ResumableTransfer`` is unchanged: the
 same probe first, the same exact-byte resume, the same backoff. Relay chunks are at
-most 4 MiB, the hosting platform's request limit.
+most 4 MiB.
 """
 
 from __future__ import annotations
@@ -56,7 +58,7 @@ class _RelayResponse:
 
 
 class RelayByteHttp:
-    """Send upload chunks through OpenPassword instead of straight to YouTube."""
+    """Send upload chunks through a relay instead of straight to YouTube."""
 
     def __init__(
         self,
