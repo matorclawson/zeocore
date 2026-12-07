@@ -248,8 +248,8 @@ commit:
     frozen schemas, with zeoconnect's own conformance cases vendored beside
     them. `tools/broker-1.4-digest-vectors.py` rewrites them.
 
-- **Delegated PyPI releases** (`zeocore release pypi apply | approve`), on the
-  a delegation of 2026-10-11.
+- **Delegated PyPI releases** (`zeocore release pypi apply | approve`), on a
+  delegation of 2026-10-11.
   - The `zeo-release` GitHub App creates the release tag with a one-repository
     token minted from its Keychain key.
   - the release approver approves the waiting `pypi` deployment, once, only for that
@@ -264,7 +264,7 @@ commit:
 - **The PyPI adapter** (`zeocore release pypi plan | admit | apply |
   reconcile | verify`).
   - `plan` checks the commit is reviewed and the version agrees everywhere.
-  - `admit` checks that only the repository owner can approve the publish: the tag's
+  - `admit` checks that only the release approver can approve the publish: the tag's
     creator can't approve its own deployment or bypass it as an admin, and
     only `v*` tags may deploy.
   - `apply` creates the release tag, its one effect, under a durable intent,
@@ -288,8 +288,8 @@ commit:
     the other audience's), and entitlements that differ from the manifest's.
   - A locked keychain is reported only when its settings establish it.
   - Request and response packs (`zeocore release pack | receive`) for signing
-    on matormini from another host.
-  - The signing service on matormini (`zeocore release serve`) and its client
+    from another host.
+  - The signing service (`zeocore release serve`) and its client
     (`zeocore release send`). It is tailnet-only and identifies callers by
     `tailscale whois`. It admits a request only under its admission rule: a
     node, product and identifier allowlist; the manifest read from GitHub at
@@ -297,8 +297,8 @@ commit:
     a durable journal of every request.
 
 - **Revolut Business reads for expenses, receipts and labels**
-  (`zeo_core.integrations.revolut`), approved by the zeocore elders as an
-  independent 0.13.0 expansion (org issue #787, Q2):
+  (`zeo_core.integrations.revolut`), approved as an
+  independent 0.13.0 expansion:
   - `list_expenses` (one bounded page, with `next_to` and stall detection);
   - `get_expense`;
   - `download_receipt`, bounded to 10 MiB while it is read, never parsed or
@@ -402,16 +402,16 @@ These change what a caller sees. The session store API and the
 | no connection to the production Broker | "hosted transport is unavailable" | `HostedUnreachableError` with the contract's off-network wording; a development origin keeps the old message |
 | a response field zeocore doesn't know | the response is invalid | the field is ignored (contract §10) |
 
-- **A Broker 503 is an outage, never a refusal and never a stop**. It is not evidence that an effectful request was not accepted,
-  and it grants no retry: an effect is sent once. The one safe read,
+- **A Broker 503 is an outage, never a refusal and never a stop**. It is not
+  evidence that an effectful request was not accepted, and it grants no retry: an effect is sent once. The one safe read,
   `google.drive.file.download`, is attempted a second time only when no
   response arrived, never because of a 503 (contract §9).
 - **"Refused" is not evidence of non-acceptance.** Only a stop is a positive
   statement about what the Broker did.
 
-- **PyPI `admit` checks what a non-Admin can see** It no longer requires the exact `v*` ruleset bypass list, which
-  GitHub hides from anyone without Admin, and no agent is an Admin. It requires the ruleset to be active on `refs/tags/v*` with no
-  exclusions, restricting creation, update and deletion, and the release approver's own
+- **PyPI `admit` checks what a non-Admin can see.** It no longer requires the exact `v*` ruleset bypass
+  list, which GitHub hides from anyone without Admin, and no agent is an Admin. It
+  requires the ruleset to be active on `refs/tags/v*` with no exclusions, restricting creation, update and deletion, and the release approver's own
   `current_user_can_bypass` to be `never` (`approver_can_bypass` otherwise). A
   hidden bypass list is now read as hidden, not as an error.
 - **`zero-employee` is no longer a PyPI target.** It is now zeoruntime,
@@ -421,7 +421,7 @@ These change what a caller sees. The session store API and the
   runs `uv sync --locked` with every gate extra plus dev, lint and docs). Before
   this, `uv pip install -e .[extras]` resolved the newest releases, so CI could
   test dependencies a release never ships (pydantic 2.14 against the locked
-  2.13.4 on super PR #100). A stale lock now fails setup instead of drifting.
+  2.13.4). A stale lock now fails setup instead of drifting.
 - **One hosted error message is new.** A Broker response with no
   `ZEOconnect-Protocol-Version` header now raises `HostedClientError("hosted
   response did not come from the Broker")`. Before, it raised "hosted protocol
@@ -442,7 +442,7 @@ These change what a caller sees. The session store API and the
   ZEO-RT's front door, for every Broker operation. The
   commands stay for a product running as its own macOS service user,
   `zs-<product>` (the first is `zs-newsroom-intake`). From Broker contract 1.4
-  the Broker refuses a product's grant from any other user, `rodbot` and an
+  the Broker refuses a product's grant from any other user, an
   author's own login included, with `app_identity_unverified`, and an agent's
   grant with `door_required`. The Broker enforces this, not zeocore.
 
