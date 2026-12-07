@@ -27,6 +27,15 @@ def _read_piped_secret() -> str:
         chunks += byte
 
 
+def _prompt_secret(mode: str, key: str) -> str:
+    """Hidden prompt on a terminal; one piped line otherwise."""
+    if not sys.stdin.isatty():
+        return _read_piped_secret()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass(f"{mode} {key}: ")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run an application with separate test/production state."
@@ -108,14 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             scoped = f"ZEO_{environment.mode.upper()}_{key}"
             if not source.get(scoped):
                 try:
-                    if sys.stdin.isatty():
-                        with warnings.catch_warnings():
-                            warnings.simplefilter("error", getpass.GetPassWarning)
-                            source[scoped] = getpass.getpass(
-                                f"{environment.mode} {key}: "
-                            )
-                    else:
-                        source[scoped] = _read_piped_secret()
+                    source[scoped] = _prompt_secret(environment.mode, key)
                 except (EOFError, getpass.GetPassWarning, UnicodeDecodeError):
                     parser.error(
                         "A secure terminal or a preconfigured scoped secret is required"
