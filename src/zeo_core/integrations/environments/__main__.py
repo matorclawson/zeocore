@@ -14,6 +14,19 @@ from zeo_core.integrations.environments import IntegrationEnvironment
 from zeo_core.integrations.environments.catalog import CATALOG
 
 
+def _read_piped_secret() -> str:
+    """Read one line from a piped stdin, one byte at a time.
+
+    Reading unbuffered leaves any further input for the wrapped command.
+    """
+    chunks = bytearray()
+    while True:
+        byte = os.read(sys.stdin.fileno(), 1)
+        if not byte or byte == b"\n":
+            return chunks.decode("utf-8", errors="strict").rstrip("\r")
+        chunks += byte
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run an application with separate test/production state."
@@ -43,7 +56,10 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="VARIABLE",
-        help="Prompt securely if a selected provider variable is missing",
+        help=(
+            "Prompt securely if a selected provider variable is missing; "
+            "with piped stdin, read it from one line per variable"
+        ),
     )
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
@@ -92,10 +108,15 @@ def main(argv: list[str] | None = None) -> int:
             scoped = f"ZEO_{environment.mode.upper()}_{key}"
             if not source.get(scoped):
                 try:
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("error", getpass.GetPassWarning)
-                        source[scoped] = getpass.getpass(f"{environment.mode} {key}: ")
-                except (EOFError, getpass.GetPassWarning):
+                    if sys.stdin.isatty():
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("error", getpass.GetPassWarning)
+                            source[scoped] = getpass.getpass(
+                                f"{environment.mode} {key}: "
+                            )
+                    else:
+                        source[scoped] = _read_piped_secret()
+                except (EOFError, getpass.GetPassWarning, UnicodeDecodeError):
                     parser.error(
                         "A secure terminal or a preconfigured scoped secret is required"
                     )

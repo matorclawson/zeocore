@@ -337,6 +337,7 @@ def test_cli_secret_is_scoped_private_and_not_persisted(
         "--",
         "application",
     ]
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.delenv("ZEO_TEST_KIT_API_KEY", raising=False)
     prompt = MagicMock(return_value="private-test-secret")
     run = MagicMock(return_value=7)
@@ -356,6 +357,35 @@ def test_cli_secret_is_scoped_private_and_not_persisted(
     assert run.call_args.kwargs["source"]["ZEO_TEST_KIT_API_KEY"] == "ci-test-secret"
 
 
+def test_cli_secret_is_read_from_piped_stdin_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from zeo_core.integrations.environments import __main__ as cli
+
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"piped-test-secret\nleft for the command\n")
+    os.close(write_end)
+    stdin = MagicMock()
+    stdin.isatty.return_value = False
+    stdin.fileno.return_value = read_end
+    monkeypatch.setattr(sys, "stdin", stdin)
+    monkeypatch.delenv("ZEO_TEST_KIT_API_KEY", raising=False)
+    prompt = MagicMock(side_effect=AssertionError("must not prompt on a pipe"))
+    monkeypatch.setattr(cli.getpass, "getpass", prompt)
+    run = MagicMock(return_value=0)
+    monkeypatch.setattr(IntegrationEnvironment, "run", run)
+    args = ["--mode", "test", "--root", str(tmp_path)]
+    args += ["--integration", "kit.marketing", "--secret", "KIT_API_KEY", "--", "app"]
+    try:
+        assert cli.main(args) == 0
+        assert os.read(read_end, 100) == b"left for the command\n"
+    finally:
+        os.close(read_end)
+    source = run.call_args.kwargs["source"]
+    assert source["ZEO_TEST_KIT_API_KEY"] == "piped-test-secret"
+    assert "piped-test-secret" not in "".join(capsys.readouterr())
+
+
 @pytest.mark.parametrize("failure", ["empty", "eof", "insecure"])
 def test_cli_secret_prompt_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
@@ -373,6 +403,7 @@ def test_cli_secret_prompt_fails_closed(
             )
         return ""
 
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.delenv("ZEO_TEST_KIT_API_KEY", raising=False)
     monkeypatch.setattr(cli.getpass, "getpass", prompt)
     run = MagicMock()
