@@ -50,6 +50,11 @@ def __getattr__(name: str) -> Any:  # noqa: ANN401
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+def __dir__() -> list[str]:
+    """List the lazy boot names too, so ``dir()`` and completion still show them."""
+    return sorted(set(globals()) | _FROM_BOOT)
+
+
 def get_integration_service(service_type: type[T]) -> T | None:
     """
     Get an integration service of the specified type from the GLOBAL registry.

@@ -35,3 +35,9 @@ def test_an_unknown_name_is_still_an_attribute_error() -> None:
 
     with pytest.raises(AttributeError):
         core.not_a_real_name  # noqa: B018
+
+
+def test_dir_lists_the_lazy_boot_names() -> None:
+    import zeo_core.integrations.core as core
+
+    assert {"get_global_registry", "load_integrations"} <= set(dir(core))
