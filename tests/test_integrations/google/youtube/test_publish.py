@@ -1,4 +1,4 @@
-"""PublishExecutor end to end against a fake YouTube and a fake ZEOconnect broker."""
+"""PublishExecutor end to end against a fake YouTube and a fake OpenPassword service."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from pydantic import SecretStr
 
+from tests.test_integrations.hosted.test_transport import transport
 from zeo_core.integrations.google.youtube import job as job_module
 from zeo_core.integrations.google.youtube import publish
 from zeo_core.integrations.google.youtube.job import JobDirectory, ProviderRecord
@@ -42,7 +44,7 @@ from zeo_core.integrations.hosted.profile import (
     OpaqueConnectionHandle,
 )
 
-from .fakes import FakeBroker, FakeRelayTransport, FakeYouTube
+from .fakes import FakeBroker, FakeYouTube
 from .helpers import make_job
 
 
@@ -231,7 +233,7 @@ def test_two_matching_uploads_hold_the_job(tmp_path: Path, world: tuple) -> None
     assert len(yt.videos) == 3, "after the operator's release, a new session uploads"
 
 
-def test_link_refused_without_a_token_holds_for_the_relay(
+def test_link_refused_without_a_token_holds_the_job(
     tmp_path: Path, world: tuple
 ) -> None:
     yt, broker, links = world
@@ -242,8 +244,32 @@ def test_link_refused_without_a_token_holds_for_the_relay(
     )
 
 
-def test_a_refused_link_switches_to_the_custody_relay(
+def test_a_refused_link_cannot_use_an_old_relay_seal(
     tmp_path: Path, world: tuple
+) -> None:
+    yt, broker, links = world
+    yt.require_token = True
+    directory = make_job(tmp_path)
+
+    def unexpected(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Unexpected relay request: {request.method} {request.url.path}")
+
+    hosted, _ = transport(httpx.MockTransport(unexpected))
+    held = _executor(
+        directory,
+        yt,
+        broker,
+        links,
+        relay=lambda seal, mime: RelayByteHttp(
+            hosted, connection_id="con_youtube0001", seal=seal, mime_type=mime
+        ),
+    ).run()
+
+    assert held.exit_code == EXIT_HELD
+    assert held.status["reason"] == "session_link_refused"
+    assert len(yt.sessions) == 1 and not yt.videos
+
+
 ) -> None:
     yt, broker, links = world
     yt.require_token = True
@@ -348,7 +374,7 @@ def test_not_due_unauthorized_held_and_offline(tmp_path: Path, world: tuple) -> 
     offline = _executor(make_job(tmp_path, job_number=4), yt, Offline(yt), links).run()
     assert (
         offline.exit_code == EXIT_WAIT
-        and offline.status["reason"] == "zeoconnect_unavailable"
+        and offline.status["reason"] == "openpassword_unavailable"
     )
     assert not yt.videos
 
@@ -389,11 +415,11 @@ def test_cancelled_jobs_close_refused(tmp_path: Path, world: tuple) -> None:
     assert not yt.sessions
 
 
-def test_refused_in_zeoconnect_holds(tmp_path: Path, world: tuple) -> None:
+def test_refused_in_openpassword_holds(tmp_path: Path, world: tuple) -> None:
     yt, broker, links = world
     broker.refuse.add("youtube.video.upload_session.create")
     held = _executor(make_job(tmp_path), yt, broker, links).run()
-    assert held.status["reason"] == "refused_in_zeoconnect"
+    assert held.status["reason"] == "refused_in_openpassword"
 
 
 def test_status_cli_prints_the_fold(
@@ -535,7 +561,7 @@ def _held_on_refusal(tmp_path: Path, world: tuple) -> Path:
     directory = make_job(tmp_path)
     held = _executor(directory, yt, broker, links).run()
     assert held.exit_code == EXIT_HELD
-    assert held.status["reason"] == "refused_in_zeoconnect"
+    assert held.status["reason"] == "refused_in_openpassword"
     return directory
 
 
@@ -548,7 +574,7 @@ def test_a_studio_close_of_a_held_job_sends_nothing_and_keeps_the_hold(
     JobDirectory(directory).append(
         actor="studio",
         type="cancelled",
-        closed_on="refused_in_zeoconnect",
+        closed_on="refused_in_openpassword",
         step="video",
     )
     for _ in range(2):
@@ -561,7 +587,7 @@ def test_a_studio_close_of_a_held_job_sends_nothing_and_keeps_the_hold(
     # The original outcome stays in the journal, next to the close.
     held = [e for e in JobDirectory(directory).events() if e.type == "held"]
     assert [(e.model_extra or {}).get("reason") for e in held] == [
-        "refused_in_zeoconnect"
+        "refused_in_openpassword"
     ]
 
 

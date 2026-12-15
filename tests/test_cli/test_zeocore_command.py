@@ -41,7 +41,7 @@ def test_version_names_the_release_and_both_protocols() -> None:
             "ok": True,
             "zeocore": __version__,
             "cli_protocol": "1",
-            "zeoconnect_protocol": "1",
+            "openpassword_protocol": "1",
             "commands": sorted(COMMANDS),
         },
     )

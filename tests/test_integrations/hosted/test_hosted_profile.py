@@ -173,7 +173,7 @@ def test_bluesky_approval_retry_reuses_idempotency_then_confirms() -> None:
         [
             _response(
                 status=HostedOperationStatus.APPROVAL_REQUIRED,
-                approval_url="https://connect.zeroemployee.org/approvals/approval-1",
+                approval_url="https://pass.zeo.ac/approvals/approval-1",
             ),
             _response(
                 status=HostedOperationStatus.CONFIRMED,

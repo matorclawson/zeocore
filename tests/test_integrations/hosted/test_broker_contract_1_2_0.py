@@ -1,10 +1,4 @@
-"""zeocore against ZEOconnect Broker contract 1.2.0's expected-binding fence (§6a).
-
-Pinned at zeoconnect 31da8bda (#56's merge), sha256 d2be4901. These tests cover
-zeocore's side of §8: a static capability, the revision on each connection,
-``expect`` on the request, "fence unsupported" that is never resent unfenced,
-and the parsed ``binding_mismatch:<field>`` reason.
-"""
+"""OpenPassword connection revisions, expected bindings and safe retry behavior."""
 
 from __future__ import annotations
 
@@ -65,7 +59,7 @@ def _failed_safe(code: str, message: str) -> HostedOperationResponse:
 # -- §3 capabilities, declared statically ----------------------------------------
 
 
-def test_every_request_declares_both_capabilities() -> None:
+def test_every_request_declares_expected_binding() -> None:
     seen: list[str | None] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
@@ -78,13 +72,7 @@ def test_every_request_declares_both_capabilities() -> None:
     store.save(session(NOW))
     hosted.list_connections(session(NOW))
     hosted.invoke(request(EFFECT))
-    assert len(seen) == 2
-    for header in seen:
-        assert header is not None
-        assert {token.strip() for token in header.split(",")} == {
-            "stopped-code",
-            "expected-binding",
-        }
+    assert seen == ["expected-binding", "expected-binding"]
 
 
 # -- §6a.3 the connection revision -----------------------------------------------
@@ -160,7 +148,7 @@ def test_expect_is_sent_when_fenced_and_absent_never_null_otherwise() -> None:
     }
 
 
-def test_a_422_to_a_fenced_invoke_is_fence_unsupported_and_sent_once() -> None:
+def test_a_422_to_a_fenced_invoke_is_a_refusal_and_sent_once() -> None:
     sent: list[dict[str, object]] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
@@ -172,13 +160,9 @@ def test_a_422_to_a_fenced_invoke_is_fence_unsupported_and_sent_once() -> None:
     fenced = request("google.drive.file.download").model_copy(
         update={"expect": BINDING}
     )
-    with pytest.raises(
-        HostedFenceUnsupportedError, match="or the request itself"
-    ) as caught:
+    with pytest.raises(HostedClientError, match="refused") as caught:
         hosted.invoke(fenced)
-    # A 1.2 Broker answers invalid arguments with the same 422, so the message
-    # never claims the fence alone was the cause.
-    assert caught.value.reason == "invalid_fenced_request"
+    assert not isinstance(caught.value, HostedFenceUnsupportedError)
     assert len(sent) == 1
     assert "expect" in sent[0]
 
@@ -257,7 +241,7 @@ def test_the_verified_binding_is_read_from_the_receipt() -> None:
     }
 
 
-# -- Client-side twins of the Broker's fixtures 8 and 10 (zeoconnect asked) ----
+# -- Connection fence and retry cases ----
 
 
 def test_fixture_8_no_revision_raises_before_any_invoke_is_sent() -> None:
@@ -359,7 +343,7 @@ def test_fixture_10_a_later_same_key_call_is_a_replay_never_a_fresh_success(
     ) is fresh_success
 
 
-# -- A re-enrolled connection (zeonewsroom; zeoconnect #59) ----------------------
+# -- A re-enrolled connection ----------------------
 
 
 @pytest.mark.parametrize("operation", [EFFECT, "google.drive.file.download"])
@@ -372,7 +356,7 @@ def test_a_changed_connection_is_its_own_reason_and_is_sent_once(
         sent.append(http_request)
         return response(
             400,
-            {"detail": "kernel connection binding changed"},
+            {"detail": "connection_binding_changed"},
             request=http_request,
         )
 
@@ -386,10 +370,10 @@ def test_a_changed_connection_is_its_own_reason_and_is_sent_once(
 @pytest.mark.parametrize(
     "body",
     [
-        {"detail": "kernel connection binding changed."},
+        {"detail": "connection_binding_changed."},
         {"detail": "idempotency key conflicts with prior request"},
-        {"detail": ["kernel connection binding changed"]},
-        ["kernel connection binding changed"],
+        {"detail": ["connection_binding_changed"]},
+        ["connection_binding_changed"],
     ],
 )
 def test_only_the_exact_changed_detail_is_a_changed_connection(body: object) -> None:

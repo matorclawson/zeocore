@@ -123,7 +123,7 @@ def test_login_shows_the_code_waits_for_the_person_and_stores_the_grant(
     assert seen == [
         {
             "event": "pair",
-            "verification_url": "https://connect.zeroemployee.org/device",
+            "verification_url": "https://pass.zeo.ac/device",
             "user_code": "ABCD-EFGH",
             "expires_at": broker.challenge.expires_at.isoformat(),
         }
@@ -202,7 +202,7 @@ def test_a_bad_profile_name_is_invalid_input() -> None:
 def test_the_keychain_keeps_each_profile_apart_and_the_default_unchanged() -> None:
     default = KeychainSecureSessionStore(runner=KeychainRunner())
     studio = KeychainSecureSessionStore(runner=KeychainRunner(), profile="studio")
-    assert default._service == "org.zeroemployee.zeocore.zeoconnect-session"
+    assert default._service == "org.zeroemployee.zeocore.openpassword-session"
     assert studio._service == default._service + ".profile.studio"
     for bad in ("", "Studio", "-x", "a" * 33, "a/b"):
         with pytest.raises(SecureStoreError, match="profile"):
@@ -274,7 +274,7 @@ def _refused(code: NormalizedErrorCode, message: str = "no") -> dict[str, Any]:
 APPROVAL = {
     "status": "approval_required",
     "execution_id": "exe_x",
-    "approval_url": "https://connect.zeo.ac/approve/exe_x",
+    "approval_url": "https://pass.zeo.ac/approve/exe_x",
 }
 
 
@@ -363,7 +363,7 @@ def test_wait_approval_announces_once_then_replays_the_same_key(broker: Broker) 
     assert seen == [
         {
             "event": "approval",
-            "approval_url": "https://connect.zeo.ac/approve/exe_x",
+            "approval_url": "https://pass.zeo.ac/approve/exe_x",
             "request_key": answer["request_key"],
         }
     ]
@@ -380,7 +380,7 @@ def test_wait_approval_gives_up_at_its_deadline(
     monkeypatch.setattr(client.time, "monotonic", lambda: next(clock))
     status, answer = _invoke("--wait-approval", "60")
     assert status == 10
-    assert answer["approval_url"] == "https://connect.zeo.ac/approve/exe_x"
+    assert answer["approval_url"] == "https://pass.zeo.ac/approve/exe_x"
 
 
 IN_FLIGHT = {"status": "ambiguous", "execution_id": "e", "receipt": {"in_flight": True}}
@@ -646,7 +646,7 @@ def test_a_grant_is_bound_to_the_origin_it_was_paired_with(
     production = client.make_store(None)
     monkeypatch.setenv("OPENPASSWORD_URL", "http://localhost:8000")
     development = client.make_store(None)
-    assert production._service == "org.zeroemployee.zeocore.zeoconnect-session"  # type: ignore[attr-defined]
+    assert production._service == "org.zeroemployee.zeocore.openpassword-session"  # type: ignore[attr-defined]
     assert development._service.startswith(production._service + ".origin.")  # type: ignore[attr-defined]
     monkeypatch.setenv("OPENPASSWORD_URL", "http://localhost:8001")
     assert client.make_store(None)._service != development._service  # type: ignore[attr-defined]

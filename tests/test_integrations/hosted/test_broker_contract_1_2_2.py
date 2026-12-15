@@ -1,11 +1,4 @@
-"""zeocore against ZEOconnect Broker contract 1.2.2's re-enrolment code.
-
-Pinned at zeoconnect 243409bc (#70's merge), contract/broker-contract-v1.md,
-sha256 358bcb0f. §9: to a client declaring ``expected-binding``, the
-re-enrolment 400 also carries ``"code": "connection_binding_changed"``. The
-detail string is byte-identical, so zeocore reads the code first and keeps the
-1.2.1 detail match as the fallback.
-"""
+"""OpenPassword refusals when a connection changes after enrolment."""
 
 from __future__ import annotations
 
@@ -25,27 +18,19 @@ from zeo_core.integrations.hosted import (
     HostedRequestChangedError,
 )
 
-CHANGED = "kernel connection binding changed"
 CODE = "connection_binding_changed"
 
 
 @pytest.mark.parametrize("operation", [EFFECT, READ])
+@pytest.mark.parametrize("status", [400, 409])
 @pytest.mark.parametrize(
     "body",
-    [
-        # The 1.2.2 bytes, which a declared client receives.
-        {"detail": CHANGED, "code": CODE},
-        # The 1.2.1 bytes: the detail alone is still enough.
-        {"detail": CHANGED},
-        # The code alone is enough too: it is read first.
-        {"detail": "refused", "code": CODE},
-        {"code": CODE},
-    ],
+    [{"detail": CODE}, {"code": CODE}, {"detail": "refused", "code": CODE}],
 )
 def test_a_changed_connection_is_read_from_the_code_or_the_detail(
-    operation: str, body: object
+    operation: str, status: int, body: object
 ) -> None:
-    sent, hosted = _answer(400, body)
+    sent, hosted = _answer(status, body)
     with pytest.raises(HostedConnectionChangedError, match="repair it"):
         hosted.invoke(request(operation))
     assert len(sent) == 1
@@ -58,7 +43,8 @@ def test_a_changed_connection_is_read_from_the_code_or_the_detail(
         {"detail": "refused", "code": CODE + "."},
         {"detail": "refused", "code": CODE.upper()},
         {"detail": "refused", "code": [CODE]},
-        {"detail": [CHANGED], "code": [CODE]},
+        {"detail": [CODE], "code": [CODE]},
+        {"detail": {"message": CODE}},
         [CODE],
     ],
 )
@@ -70,16 +56,22 @@ def test_only_the_exact_code_names_a_changed_connection(body: object) -> None:
     assert len(sent) == 1
 
 
-@pytest.mark.parametrize("status", [403, 409, 422])
-def test_the_code_counts_only_on_a_400(status: int) -> None:
-    _, hosted = _answer(status, {"detail": CHANGED, "code": CODE})
+@pytest.mark.parametrize("status", [403, 422])
+def test_the_code_is_ignored_on_other_statuses(status: int) -> None:
+    _, hosted = _answer(status, {"detail": CODE})
     with pytest.raises(HostedClientError) as caught:
         hosted.invoke(request(EFFECT))
     assert not isinstance(caught.value, HostedConnectionChangedError)
 
 
+def test_a_409_with_connection_changed_detail_has_the_same_reason() -> None:
+    sent, hosted = _answer(409, {"detail": "Connection changed"})
+    with pytest.raises(HostedConnectionChangedError):
+        hosted.invoke(request(EFFECT))
+    assert len(sent) == 1
+
+
 def test_a_changed_request_under_a_used_key_is_still_its_own_reason() -> None:
-    # §6a.2.6: under a used key, the changed-request answer comes first.
     sent, hosted = _answer(
         400, {"detail": CONFLICT, "code": "request_changed_under_key"}
     )

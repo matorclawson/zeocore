@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
-from pydantic import JsonValue, SecretStr
+from pydantic import JsonValue
 
+from tests.test_integrations.hosted.test_transport import transport
 from zeo_core.integrations.google.youtube.relay import RELAY_CHUNK_BYTES, RelayByteHttp
 from zeo_core.integrations.google.youtube.transfer import (
     ByteResponse,
@@ -23,18 +23,9 @@ from zeo_core.integrations.hosted.client import (
     HostedUnavailableError,
     HostedUnreachableError,
 )
-from zeo_core.integrations.hosted.pairing import (
-    DeviceSession,
-    InMemorySecureSessionStore,
-)
-from zeo_core.integrations.hosted.transport import (
-    OPENPASSWORD_PROTOCOL_HEADER,
-    OPENPASSWORD_PROTOCOL_VERSION,
-    OpenPasswordHTTPTransport,
-)
+
 
 LINK = "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=u1"
-NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 
 
 class _Transport:
@@ -145,22 +136,17 @@ def test_a_failure_no_retry_can_cure_is_terminal(message: str) -> None:
     assert answer.status_code == 400 and "relay_failed" in answer.text
 
 
-def test_a_stopped_relay_is_one_request_and_a_held_transfer(tmp_path: Path) -> None:
-    """A Broker stop on the relay ends the transfer; it never backs off and retries."""
-
+def test_openpassword_refuses_relay_without_sending_http(tmp_path: Path) -> None:
     video = tmp_path / "video.mp4"
     video.write_bytes(b"0123456789")
     stat = video.stat()
-    seen: list[httpx.Request] = []
+    sent: list[httpx.Request] = []
 
-    def stopped(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(
-            403,
-            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
-            json={"code": "stopped", "message": "stopped:dispatch:global"},
-        )
+    def unexpected(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        pytest.fail("OpenPassword does not offer the upload relay")
 
+    hosted, _ = transport(httpx.MockTransport(unexpected))
     sleeps: list[float] = []
     outcome = ResumableTransfer(
         url=LINK,
@@ -169,145 +155,14 @@ def test_a_stopped_relay_is_one_request_and_a_held_transfer(tmp_path: Path) -> N
         ),
         mime_type="video/mp4",
         http=RelayByteHttp(
-            _device(httpx.MockTransport(stopped)),
-            connection_id="con_youtube0001",
-            seal="s",
-            mime_type="video/mp4",
+            hosted, connection_id="con_youtube0001", seal="s", mime_type="video/mp4"
         ),
         sleep=sleeps.append,
     ).run()
 
     assert outcome.state is TransferState.REFUSED
-    assert len(seen) == 1
+    assert sent == []
     assert sleeps == []
-
-
-def _device(handler: httpx.MockTransport) -> OpenPasswordHTTPTransport:
-    store = InMemorySecureSessionStore()
-    store.save(
-        DeviceSession(
-            device_id="dev1",
-            access_token=SecretStr("device-access"),
-            refresh_token=SecretStr("device-refresh"),
-            access_expires_at=NOW + timedelta(minutes=15),
-            refresh_expires_at=NOW + timedelta(days=30),
-        )
-    )
-    client = httpx.Client(
-        base_url="https://connect.zeroemployee.org",
-        transport=handler,
-        follow_redirects=False,
-    )
-    return OpenPasswordHTTPTransport(
-        session_store=store, http_client=client, clock=lambda: NOW
-    )
-
-
-def test_transport_posts_the_chunk_with_its_binding() -> None:
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(
-            200,
-            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
-            json={"status": 308, "range": "bytes=0-3", "resource": None, "reason": ""},
-        )
-
-    result = _device(httpx.MockTransport(handler)).relay_youtube_chunk(
-        connection_id="con_youtube0001",
-        link=LINK,
-        seal="seal",
-        content_range="bytes 0-3/10",
-        content_type="video/mp4",
-        body=b"abcd",
-    )
-    assert result["status"] == 308
-    request = seen[0]
-    assert (
-        request.url.path == "/v1/youtube/uploads:relay" and request.content == b"abcd"
-    )
-    assert request.headers["Authorization"] == "Bearer device-access"
-    assert (
-        request.headers["X-Zeo-Upload-Link"] == LINK
-        and request.headers["X-Zeo-Relay-Seal"] == "seal"
-    )
-    assert request.headers["X-Zeo-Content-Range"] == "bytes 0-3/10"
-
-
-def test_transport_refusals_and_limits() -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            403,
-            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
-            json={},
-        )
-
-    with pytest.raises(HostedClientError, match="refused"):
-        _device(httpx.MockTransport(refuse)).relay_youtube_chunk(
-            connection_id="c",
-            link=LINK,
-            seal="s",
-            content_range="bytes */1",
-            content_type="video/mp4",
-            body=b"",
-        )
-    with pytest.raises(HostedClientError, match="client limit"):
-        _device(httpx.MockTransport(refuse)).relay_youtube_chunk(
-            connection_id="c",
-            link=LINK,
-            seal="s",
-            content_range="x",
-            content_type="video/mp4",
-            body=b"\0" * (RELAY_CHUNK_BYTES + 1),
-        )
-
-    def bad_shape(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
-            json=[1],
-        )
-
-    with pytest.raises(HostedClientError, match="shape"):
-        _device(httpx.MockTransport(bad_shape)).relay_youtube_chunk(
-            connection_id="c",
-            link=LINK,
-            seal="s",
-            content_range="bytes */1",
-            content_type="video/mp4",
-            body=b"",
-        )
-
-    def unavailable(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            503,
-            headers={OPENPASSWORD_PROTOCOL_HEADER: OPENPASSWORD_PROTOCOL_VERSION},
-            json={"detail": "provider is unavailable"},
-        )
-
-    with pytest.raises(HostedClientError, match="unavailable"):
-        _device(httpx.MockTransport(unavailable)).relay_youtube_chunk(
-            connection_id="c",
-            link=LINK,
-            seal="s",
-            content_range="bytes */1",
-            content_type="video/mp4",
-            body=b"",
-        )
-
-    def down(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("down")
-
-    with pytest.raises(HostedUnreachableError):
-        _device(httpx.MockTransport(down)).relay_youtube_chunk(
-            connection_id="c",
-            link=LINK,
-            seal="s",
-            content_range="bytes */1",
-            content_type="video/mp4",
-            body=b"",
-        )
 
 
 def test_probes_carry_the_media_type() -> None:

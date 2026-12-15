@@ -81,7 +81,7 @@ class PairingTransportFake:
         self.challenge = PairingChallenge(
             pairing_id="pair_12345678",
             device_code=SecretStr("device-code-canary"),
-            verification_url="https://connect.zeroemployee.org/device",
+            verification_url="https://pass.zeo.ac/device",
             user_code="ABCD-EFGH",
             expires_at=NOW + timedelta(minutes=10),
             polling_interval_seconds=5,

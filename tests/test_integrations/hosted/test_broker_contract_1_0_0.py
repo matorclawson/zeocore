@@ -1,10 +1,4 @@
-"""zeocore against ZEOconnect Broker contract 1.0.0 (zeoconnect #35, 24759346).
-
-One test per conformance item: the Broker origin, capability declaration,
-``403 stopped``, one refresh on a 401, the 426 upgrade message, the off-network
-wording, unknown response fields, and the council's E7 rule that a Broker 503
-is an outage, never a stop and never a retry for an effect.
-"""
+"""OpenPassword origin, proof refusals, session rotation and response handling."""
 
 from __future__ import annotations
 
@@ -21,7 +15,6 @@ from tests.test_integrations.hosted.test_transport import (
     session,
     transport,
 )
-from zeo_core.contracts.connections import NormalizedErrorCode
 from zeo_core.integrations.hosted import (
     OPENPASSWORD_CAPABILITIES_HEADER,
     OPENPASSWORD_PRODUCTION_ORIGIN,
@@ -29,7 +22,7 @@ from zeo_core.integrations.hosted import (
     HostedClientError,
     HostedOperationResponse,
     HostedOperationStatus,
-    HostedStoppedError,
+    HostedHostProofError,
     HostedUnavailableError,
     HostedUnreachableError,
     HostedUpgradeRequiredError,
@@ -58,19 +51,25 @@ def _invoke_path(operation: str) -> str:
 # -- §2 origins -------------------------------------------------------------------
 
 
-def test_the_default_origin_is_the_tailnet_broker() -> None:
-    assert OPENPASSWORD_PRODUCTION_ORIGIN == "https://broker.connect.zeo.ac"
+def test_the_default_origin_is_the_openpassword() -> None:
+    assert OPENPASSWORD_PRODUCTION_ORIGIN == "https://pass.zeo.ac"
     store = InMemorySecureSessionStore()
-    OpenPasswordHTTPTransport(session_store=store).close()
+    OpenPasswordHTTPTransport(
+        session_store=store, host_proof=lambda fingerprint: "host.1.n.s"
+    ).close()
     for retired in (
         "https://connect.zeroemployee.org",
         # WEB serves browsers; a device client never calls it.
         "https://connect.zeo.ac",
-        "https://broker.connect.zeo.ac/v1",
-        "https://user:pw@broker.connect.zeo.ac",
+        "https://pass.zeo.ac/v1",
+        "https://user:pw@pass.zeo.ac",
     ):
         with pytest.raises(ValueError):
-            OpenPasswordHTTPTransport(session_store=store, base_url=retired)
+            OpenPasswordHTTPTransport(
+                session_store=store,
+                base_url=retired,
+                host_proof=lambda fingerprint: "host.1.n.s",
+            )
 
 
 def test_off_network_wording_names_the_broker_and_refuses_a_local_fallback() -> None:
@@ -83,7 +82,7 @@ def test_off_network_wording_names_the_broker_and_refuses_a_local_fallback() -> 
         hosted.invoke(request(EFFECT))
     message = str(caught.value)
     assert message.startswith(
-        "ZEOconnect Broker https://broker.connect.zeo.ac cannot be reached"
+        "OpenPassword https://pass.zeo.ac cannot be reached"
     )
     assert "will not use local credentials" in message
     assert "select the local profile explicitly" in message
@@ -103,6 +102,7 @@ def test_a_development_origin_keeps_the_plain_unavailable_message() -> None:
             base_url="http://127.0.0.1:8080", transport=httpx.MockTransport(down)
         ),
         clock=lambda: NOW,
+        host_proof=lambda fingerprint: "host.1.n.s",
     )
     with pytest.raises(
         HostedUnreachableError, match="^hosted transport is unavailable$"
@@ -110,10 +110,10 @@ def test_a_development_origin_keeps_the_plain_unavailable_message() -> None:
         hosted.invoke(request(EFFECT))
 
 
-# -- §9, §10 capability -----------------------------------------------------------
+# -- Capability declaration -------------------------------------------------------
 
 
-def test_every_request_declares_the_stopped_code_capability() -> None:
+def test_every_request_declares_the_binding_capability() -> None:
     seen: list[str | None] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
@@ -123,32 +123,7 @@ def test_every_request_declares_the_stopped_code_capability() -> None:
     hosted, store = transport(httpx.MockTransport(handler))
     store.save(session(NOW))
     hosted.invoke(request(EFFECT))
-    assert len(seen) == 1 and seen[0] is not None
-    assert "stopped-code" in {token.strip() for token in seen[0].split(",")}
-
-
-def test_a_stopped_code_answer_is_read_as_a_stop() -> None:
-    for code, message in (
-        (NormalizedErrorCode.STOPPED, "stopped:dispatch:org-1"),
-        (NormalizedErrorCode.REQUEST_REFUSED, "stopped:dispatch:org-1"),
-    ):
-        answer = HostedOperationResponse.model_validate(
-            {
-                "status": "failed_safe",
-                "execution_id": "exe-1",
-                "normalized_error": {"code": code.value, "message": message},
-            }
-        )
-        stop = stop_of(answer)
-        assert stop is not None and (stop.control, stop.scope) == ("dispatch", "org-1")
-    plain = HostedOperationResponse.model_validate(
-        {
-            "status": "failed_safe",
-            "execution_id": "exe-1",
-            "normalized_error": {"code": "REQUEST_REFUSED", "message": "no"},
-        }
-    )
-    assert stop_of(plain) is None
+    assert seen == ["expected-binding"]
 
 
 def test_unknown_response_fields_are_ignored_never_passed_through() -> None:
@@ -186,14 +161,13 @@ def test_unknown_fields_nested_in_a_response_are_ignored_too() -> None:
             "execution_id": "exe-2",
             "normalized_error": {
                 "code": "REQUEST_REFUSED",
-                "message": "stopped:dispatch:global",
+                "message": "refused",
                 "added_in_1_2": "x",
             },
         }
     )
-    stop = stop_of(refused)
-    assert stop is not None
-    assert (stop.control, stop.scope) == ("dispatch", "global")
+    assert refused.normalized_error is not None
+    assert "added_in_1_2" not in refused.normalized_error.model_dump()
 
 
 def test_provider_detail_is_still_refused_in_a_nested_error() -> None:
@@ -211,19 +185,18 @@ def test_provider_detail_is_still_refused_in_a_nested_error() -> None:
         )
 
 
-# -- §9 403 stopped ---------------------------------------------------------------
+# -- Host proof and generic refusals ----------------------------------------------
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        {"code": "stopped", "control": "dispatch"},
-        {"code": "stopped", "control": "Dispatch Now", "scope": "global"},
-        {"code": "stopped", "control": 1, "scope": "global"},
-        {"detail": "relay is unavailable"},
+        {"detail": "approved host required"},
+        {"code": "Approved host required"},
+        {"detail": "connection is unavailable"},
     ],
 )
-def test_a_403_that_is_not_a_stop_shape_stays_a_refusal(body: object) -> None:
+def test_a_403_without_the_host_detail_stays_a_refusal(body: object) -> None:
     def handler(http_request: httpx.Request) -> httpx.Response:
         return response(403, body, request=http_request)
 
@@ -231,10 +204,10 @@ def test_a_403_that_is_not_a_stop_shape_stays_a_refusal(body: object) -> None:
     store.save(session(NOW))
     with pytest.raises(HostedClientError, match="refused") as caught:
         hosted.invoke(request(EFFECT))
-    assert not isinstance(caught.value, HostedStoppedError)
+    assert not isinstance(caught.value, HostedHostProofError)
 
 
-# -- E7: a Broker 503 ---------------------------------------------------------------
+# -- Service outage ---------------------------------------------------------------
 
 
 def test_a_broker_503_on_an_effect_is_one_dispatch_and_claims_nothing() -> None:
@@ -251,7 +224,7 @@ def test_a_broker_503_on_an_effect_is_one_dispatch_and_claims_nothing() -> None:
     with pytest.raises(HostedUnavailableError) as caught:
         hosted.invoke(request(EFFECT))
     assert sent == [_invoke_path(EFFECT)]
-    assert not isinstance(caught.value, HostedStoppedError)
+    assert not isinstance(caught.value, HostedHostProofError)
     assert "refused" not in str(caught.value)
 
 
@@ -458,7 +431,7 @@ def test_a_426_says_to_upgrade() -> None:
         hosted.invoke(request(EFFECT))
 
 
-# -- 1.1.0 additions (zeoconnect #40, 7a62288a): additive, read without a re-pin ---
+# -- Replayed answers -------------------------------------------------------------
 
 
 def test_a_replay_is_marked_and_is_not_a_fresh_success() -> None:
@@ -492,7 +465,7 @@ def test_unreadable_controls_are_an_outage_never_a_stop() -> None:
     assert is_outage(answer) and stop_of(answer) is None
 
 
-# -- Request bodies (zeoconnect #49) ---------------------------------------------
+# -- Request bodies ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])

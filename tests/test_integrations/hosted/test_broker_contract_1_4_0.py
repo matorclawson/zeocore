@@ -1,12 +1,7 @@
-"""zeocore against ZEOconnect Broker contract 1.4.0 (zeoconnect #73, merge c134661e).
+"""Frozen broker digest vectors and OpenPassword HTTP 403 handling.
 
-Two parts, as ZEOCORE-SOW-27 commits them:
-- the parity fixtures: zeocore's digest vectors, which ZEO-RT's Go door checks
-  against, recomputed here and checked against the frozen schemas, and
-  zeoconnect's own conformance cases, checked against the same schemas;
-- zeocore's client, which doesn't declare ``github-keymaster``: the three
-  access refusals of base §9 in both of their forms.
-"""
+The fixture checks use the original schema identifiers to validate the pinned
+bytes. The HTTP tests exercise the current transport."""
 
 from __future__ import annotations
 
@@ -32,13 +27,13 @@ from tests.test_integrations.hosted.test_transport import (
 from zeo_core.adapters.runtime_host.canonical import canonical_bytes
 from zeo_core.integrations.hosted import (
     HostedClientError,
+    HostedHostProofError,
     HostedOperationResponse,
 )
 from zeo_core.integrations.hosted.client import (
     ACCESS_GUIDANCE,
     ACCESS_REFUSALS,
     HostedAccessRefusedError,
-    HostedStoppedError,
     access_refusal_of,
     stop_of,
 )
@@ -173,7 +168,7 @@ def test_the_guidance_names_the_way_back() -> None:
 
 
 @pytest.mark.parametrize("name", sorted(ACCESS_REFUSALS))
-def test_a_403_refusal_on_another_endpoint_raises_its_reason(name: str) -> None:
+def test_old_403_access_codes_are_plain_refusals(name: str) -> None:
     calls: list[str] = []
 
     def handler(http_request: httpx.Request) -> httpx.Response:
@@ -182,21 +177,20 @@ def test_a_403_refusal_on_another_endpoint_raises_its_reason(name: str) -> None:
 
     hosted, store = transport(httpx.MockTransport(handler))
     store.save(session(NOW))
-    with pytest.raises(HostedAccessRefusedError) as caught:
+    with pytest.raises(HostedClientError, match="refused") as caught:
         hosted.list_connections(session(NOW))
-    assert caught.value.reason == name
-    assert str(caught.value) == ACCESS_GUIDANCE[name]
+    assert type(caught.value) is HostedClientError
     assert calls == ["/v1/connections"]  # refused once, never retried
 
 
-def test_a_403_stop_is_still_a_stop() -> None:
+def test_a_403_with_the_exact_host_detail_raises_host_proof_error() -> None:
     def handler(http_request: httpx.Request) -> httpx.Response:
-        body = {"code": "stopped", "control": "dispatch", "scope": "global"}
+        body = {"detail": "Approved host required"}
         return response(403, body, request=http_request)
 
     hosted, store = transport(httpx.MockTransport(handler))
     store.save(session(NOW))
-    with pytest.raises(HostedStoppedError):
+    with pytest.raises(HostedHostProofError, match="approved host"):
         hosted.list_connections(session(NOW))
 
 

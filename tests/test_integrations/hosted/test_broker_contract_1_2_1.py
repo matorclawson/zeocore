@@ -1,10 +1,4 @@
-"""zeocore against ZEOconnect Broker contract 1.2.1's changed-request marker.
-
-Pinned at zeoconnect 707bb91b (#67's merge), contract/broker-contract-v1.md,
-sha256 dc2e951f. §6a.5: to a client declaring ``expected-binding``, a request
-changed under a used idempotency key is marked ``request_changed_under_key``.
-A read is refused as ``failed_safe``, and an effect as a 400 carrying the code.
-"""
+"""OpenPassword refusals when a used idempotency key carries a changed request."""
 
 from __future__ import annotations
 
@@ -28,6 +22,8 @@ from zeo_core.integrations.hosted import (
     request_changed_of,
 )
 from zeo_core.integrations.hosted.client import is_outage, stop_of
+
+REQUEST_CHANGED = "request_changed_under_key"
 
 EFFECT = "bluesky.post.create"
 READ = "google.drive.file.download"
@@ -62,12 +58,12 @@ def _answer(
 
 
 @pytest.mark.parametrize("operation", [EFFECT, READ])
+@pytest.mark.parametrize("status", [400, 409])
+@pytest.mark.parametrize("field", ["code", "detail"])
 def test_a_marked_conflict_is_a_changed_request_and_is_sent_once(
-    operation: str,
+    operation: str, status: int, field: str
 ) -> None:
-    sent, hosted = _answer(
-        400, {"detail": CONFLICT, "code": "request_changed_under_key"}
-    )
+    sent, hosted = _answer(status, {field: REQUEST_CHANGED})
     with pytest.raises(HostedRequestChangedError, match="needs a new key"):
         hosted.invoke(request(operation))
     assert len(sent) == 1
@@ -76,12 +72,11 @@ def test_a_marked_conflict_is_a_changed_request_and_is_sent_once(
 @pytest.mark.parametrize(
     "body",
     [
-        # The 1.1 bytes, which an undeclared client receives.
         {"detail": CONFLICT},
-        # An approved key, as answered to an undeclared client: a plain refusal.
         {"detail": "approval is unavailable"},
         {"detail": CONFLICT, "code": "request_changed_under_key."},
-        {"detail": CONFLICT, "code": ["request_changed_under_key"]},
+        {"detail": CONFLICT, "code": [REQUEST_CHANGED]},
+        {"detail": {"message": REQUEST_CHANGED}},
         ["request_changed_under_key"],
     ],
 )
@@ -93,8 +88,8 @@ def test_only_the_exact_marker_is_a_changed_request(body: object) -> None:
     assert len(sent) == 1
 
 
-@pytest.mark.parametrize("status", [403, 409, 422])
-def test_the_marker_counts_only_on_a_400(status: int) -> None:
+@pytest.mark.parametrize("status", [403, 422])
+def test_the_marker_is_ignored_on_other_statuses(status: int) -> None:
     _, hosted = _answer(
         status, {"detail": CONFLICT, "code": "request_changed_under_key"}
     )
@@ -107,7 +102,7 @@ def test_a_changed_connection_is_still_its_own_reason() -> None:
     _, hosted = _answer(
         400,
         {
-            "detail": "kernel connection binding changed",
+            "detail": "connection_binding_changed",
             "code": "request_changed_under_key",
         },
     )

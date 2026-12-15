@@ -81,12 +81,12 @@ def test_a_ready_machine_passes_every_check(
     assert answer["failing"] == []
     assert list(_by_name(answer)) == [
         "python",
-        "zeoconnect_url",
+        "openpassword_url",
         "session_store",
         "pairing",
         "extra:github",
     ]
-    assert _by_name(answer)["zeoconnect_url"]["origin"] == "production"
+    assert _by_name(answer)["openpassword_url"]["origin"] == "production"
     assert all("next" not in check for check in answer["checks"])
 
 
@@ -151,8 +151,8 @@ def test_a_bad_origin_fails_and_names_the_two_ways_out(
     monkeypatch.setattr(client, "make_transport", refused)
     monkeypatch.setattr(client, "origin", lambda: "https://evil.example/secret")
     status, answer = _doctor(capsys=capsys)
-    assert (status, answer["failing"]) == (20, ["zeoconnect_url", "pairing"])
-    check = _by_name(answer)["zeoconnect_url"]
+    assert (status, answer["failing"]) == (20, ["openpassword_url", "pairing"])
+    check = _by_name(answer)["openpassword_url"]
     assert check["origin"] == "custom"
     assert "OPENPASSWORD_DEVELOPMENT=1" in check["next"]
     assert "evil.example" not in str(answer)
@@ -300,7 +300,7 @@ def test_a_bad_origin_checks_first_and_pairing_names_the_url_not_a_person(
     seen: list[dict[str, Any]] = []
     status, answer = doctor.doctor([], b"", out=seen.append)
     assert status == 20
-    assert [line["check"] for line in seen][:2] == ["python", "zeoconnect_url"]
+    assert [line["check"] for line in seen][:2] == ["python", "openpassword_url"]
     pairing = _by_name(answer)["pairing"]
     assert "not checked" in pairing["message"]
     assert "OPENPASSWORD_URL" in pairing["next"]
